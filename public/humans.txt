@@ -1,0 +1,11 @@
+/* TEAM */
+Engineering: uncoalesced
+Contact: https://uncoalesced.com/contact
+Site: https://scamsniffer.uncoalesced.com/
+
+/* PROJECT */
+Name: ScamSniffer (Project ArchAngel)
+Last update: 2026-12-05
+Language: English
+Stack: TypeScript, React 18, Tailwind CSS v4, Cloudflare Workers, NVIDIA NIM
+License: Proprietary - All Rights Reserved (Engineered by uncoalesced)
