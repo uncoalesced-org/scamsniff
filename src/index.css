@@ -1,0 +1,97 @@
+@import "tailwindcss";
+
+@font-face {
+  font-family: "JetBrains Mono";
+  src: url("/assets/fonts/JetBrainsMono-VF.ttf") format("truetype");
+  font-weight: 100 800;
+  font-style: normal;
+  font-display: swap;
+}
+
+@font-face {
+  font-family: "IBM Plex Sans";
+  src: url("/assets/fonts/IBMPlexSans-VF.ttf") format("truetype");
+  font-weight: 100 700;
+  font-style: normal;
+  font-display: swap;
+}
+
+@theme {
+  --color-graphite: #333333;
+  --color-ground-dark: #262626;
+  --color-border-dark: #4B4B4B;
+  --color-muted-dark: #9A9B99;
+  --color-porcelain: #FDFFFC;
+
+  --color-surface-light: #F1F3F0;
+  --color-border-light: #DFE0DE;
+  --color-muted-light: #767976;
+
+  --color-palm-leaf: #748E54;
+  --color-palm-leaf-shade: #5D6E48;
+  --color-palm-leaf-tint: #A5B590;
+
+  --color-sandy-brown: #F19143;
+  --color-sandy-brown-shade: #AE703D;
+  --color-sandy-brown-tint: #F6B884;
+
+  --color-watermelon: #EF2D56;
+  --color-watermelon-shade: #AD2F4A;
+  --color-watermelon-tint: #F47790;
+
+  --color-moss: #B28F4B;
+
+  --font-mono: "JetBrains Mono", ui-monospace, "SFMono-Regular", Menlo, monospace;
+  --font-sans: "IBM Plex Sans", system-ui, -apple-system, sans-serif;
+
+  --radius-sm: 4px;
+  --radius-md: 10px;
+}
+
+html,
+body,
+#root {
+  min-height: 100%;
+  margin: 0;
+  background-color: #333333;
+  color: #FDFFFC;
+  font-family: var(--font-sans);
+  font-size: 16px;
+  line-height: 1.6;
+  -webkit-font-smoothing: antialiased;
+}
+
+::selection {
+  background-color: #EF2D56;
+  color: #FDFFFC;
+}
+
+:focus-visible {
+  outline: 2px solid #EF2D56;
+  outline-offset: 2px;
+}
+
+.ss-heading {
+  font-family: var(--font-mono);
+  font-weight: 600;
+  letter-spacing: -0.01em;
+}
+
+.ss-eyebrow {
+  font-family: var(--font-mono);
+  font-size: 0.75rem;
+  font-weight: 600;
+  text-transform: uppercase;
+  letter-spacing: 0.08em;
+  color: #9A9B99;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  *,
+  *::before,
+  *::after {
+    animation-duration: 0.01ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 0.01ms !important;
+  }
+}

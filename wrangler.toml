@@ -1,0 +1,27 @@
+name = "scamsniff"
+main = "worker/index.ts"
+compatibility_date = "2026-12-01"
+workers_dev = true
+
+# Serve built static files from Cloudflare Edge for free (unlimited requests,
+# 0 Worker invocations). Invoke the Worker script strictly for /api/*.
+[assets]
+directory = "./dist"
+binding = "ASSETS"
+not_found_handling = "single-page-application"
+run_worker_first = ["/api/*"]
+
+# Custom domain routing for uncoalesced.com (attach or manage in Cloudflare DNS/Workers):
+# routes = [{ pattern = "scamsniff.uncoalesced.com", custom_domain = true }]
+
+[vars]
+APP_ENV = "production"
+APP_DOMAIN = "scamsniff.uncoalesced.com"
+OPENAI_TEXT_MODEL = "gpt-6-luna"
+OPENAI_AUDIO_MODEL = "gpt-transcribe"
+NVIDIA_BASE_URL = "https://integrate.api.nvidia.com/v1"
+NVIDIA_ULTRA_MODEL = "nvidia/nemotron-3-ultra-550b-a55b"
+NVIDIA_TEXT_MODEL = "nvidia/nemotron-3.5-super-vl-120b-a12b"
+NVIDIA_FALLBACK_MODEL = "mistralai/mistral-large-4-1t-a52b"
+NVIDIA_FAST_MODEL = "nvidia/nemotron-3.5-lightning-30b-a3b"
+NVIDIA_VISION_MODEL = "nvidia/nemotron-3.5-super-vl-120b-a12b"
