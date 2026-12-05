@@ -43,8 +43,6 @@ export interface DeepfakeResponse {
 }
 
 export interface WorkerProviderEnv {
-  OPENAI_API_KEY?: string;
-  OPENAI_TEXT_MODEL?: string;
   NVIDIA_API_KEY?: string;
   NVIDIA_BASE_URL?: string;
   NVIDIA_ULTRA_MODEL?: string;
@@ -55,7 +53,6 @@ export interface WorkerProviderEnv {
 }
 
 interface ProviderTarget {
-  provider: 'openai' | 'nvidia-nim';
   endpoint: string;
   apiKey: string;
   model: string;
@@ -80,6 +77,16 @@ const VALID_CATEGORIES = new Set<ScamCategory>([
   'job_investment',
   'phishing_link',
   'none',
+]);
+
+const ALLOWED_RECOVERY_HOSTS = new Set([
+  'cybercrime.gov.in',
+  'sancharsaathi.gov.in',
+  'accounts.google.com',
+  'support.google.com',
+  'faq.whatsapp.com',
+  'cert-in.org.in',
+  'rbi.org.in',
 ]);
 
 function cleanPlainText(value: unknown, fallback: string, maxLen = 360): string {
@@ -124,7 +131,6 @@ export function extractJsonObject(rawText: string): Record<string, unknown> | nu
 
 function normalizeResponse(
   raw: Record<string, unknown>,
-  providerUsed: string,
   modelUsed: string,
   latencyMs: number,
   fallbackUsed: boolean,
@@ -133,13 +139,14 @@ function normalizeResponse(
   const riskLevel: RiskLevel =
     rawRisk === 'safe' || rawRisk === 'caution' || rawRisk === 'danger' ? rawRisk : 'caution';
 
-  const rawScore = typeof raw.riskScore === 'number' && Number.isFinite(raw.riskScore)
-    ? Math.round(Math.min(100, Math.max(0, raw.riskScore)))
-    : riskLevel === 'danger'
-      ? 85
-      : riskLevel === 'caution'
-        ? 48
-        : 10;
+  const rawScore =
+    typeof raw.riskScore === 'number' && Number.isFinite(raw.riskScore)
+      ? Math.round(Math.min(100, Math.max(0, raw.riskScore)))
+      : riskLevel === 'danger'
+        ? 85
+        : riskLevel === 'caution'
+          ? 48
+          : 10;
 
   const rawCategory = raw.scamCategory as ScamCategory;
   const scamCategory: ScamCategory = VALID_CATEGORIES.has(rawCategory) ? rawCategory : 'none';
@@ -200,79 +207,81 @@ function normalizeResponse(
     ...(safeQuestionRaw ? { safeQuestionCheck: safeQuestionRaw } : {}),
     actionChecklist,
     officialHelplines: OFFICIAL_HELPLINES,
-    providerUsed,
+    providerUsed: 'nvidia-nim',
     modelUsed,
     latencyMs,
     fallbackUsed,
   };
 }
 
-function buildTargetChain(env: WorkerProviderEnv, hasImage: boolean): ProviderTarget[] {
-  const targets: ProviderTarget[] = [];
-  const openaiKey = env.OPENAI_API_KEY?.trim();
+function buildNimTargets(env: WorkerProviderEnv, mode: 'analyze_text' | 'vision' | 'archangel_text'): ProviderTarget[] {
   const nimKey = env.NVIDIA_API_KEY?.trim();
-  const nimBase = (env.NVIDIA_BASE_URL?.trim() || 'https://integrate.api.nvidia.com/v1').replace(/\/$/, '');
+  if (!nimKey) return [];
 
-  if (hasImage) {
-    if (nimKey) {
-      const visionModel = env.NVIDIA_VISION_MODEL?.trim() || 'nvidia/nemotron-3.5-super-vl-120b-a12b';
-      targets.push({
-        provider: 'nvidia-nim',
-        endpoint: `${nimBase}/chat/completions`,
-        apiKey: nimKey,
-        model: visionModel,
-        isNemotron: visionModel.includes('nemotron'),
-      });
-      targets.push({
-        provider: 'nvidia-nim',
-        endpoint: `${nimBase}/chat/completions`,
-        apiKey: nimKey,
-        model: 'google/gemma-3-12b-it',
-        isNemotron: false,
-      });
-    }
-    if (openaiKey) {
-      targets.push({
-        provider: 'openai',
-        endpoint: 'https://api.openai.com/v1/chat/completions',
-        apiKey: openaiKey,
-        model: env.OPENAI_TEXT_MODEL?.trim() || 'gpt-6-luna',
-        isNemotron: false,
-      });
-    }
-    return targets;
+  const nimBase = (env.NVIDIA_BASE_URL?.trim() || 'https://integrate.api.nvidia.com/v1').replace(/\/$/, '');
+  const endpoint = `${nimBase}/chat/completions`;
+
+  const ultra = env.NVIDIA_ULTRA_MODEL?.trim() || 'nvidia/nemotron-3-ultra-550b-a55b';
+  const vision = env.NVIDIA_VISION_MODEL?.trim() || 'nvidia/nemotron-3.5-super-vl-120b-a12b';
+  const textPrimary = env.NVIDIA_TEXT_MODEL?.trim() || 'nvidia/nemotron-3.5-super-vl-120b-a12b';
+  const bigFallback = env.NVIDIA_FALLBACK_MODEL?.trim() || 'mistralai/mistral-large-4-1t-a52b';
+  const fastFallback = env.NVIDIA_FAST_MODEL?.trim() || 'nvidia/nemotron-3.5-lightning-30b-a3b';
+
+  let list: string[];
+  if (mode === 'vision') {
+    list = [vision, 'google/gemma-3-12b-it'];
+  } else if (mode === 'archangel_text') {
+    list = [ultra, bigFallback, textPrimary];
+  } else {
+    list = [textPrimary, bigFallback, fastFallback];
   }
 
-  if (openaiKey) {
+  const seen = new Set<string>();
+  const targets: ProviderTarget[] = [];
+  for (const model of list) {
+    if (!model || seen.has(model)) continue;
+    seen.add(model);
     targets.push({
-      provider: 'openai',
-      endpoint: 'https://api.openai.com/v1/chat/completions',
-      apiKey: openaiKey,
-      model: env.OPENAI_TEXT_MODEL?.trim() || 'gpt-6-luna',
-      isNemotron: false,
+      endpoint,
+      apiKey: nimKey,
+      model,
+      isNemotron: model.includes('nemotron'),
     });
   }
+  return targets;
+}
 
-  if (nimKey) {
-    const primaryNim = env.NVIDIA_TEXT_MODEL?.trim() || 'nvidia/nemotron-3.5-super-vl-120b-a12b';
-    const bigFallback = env.NVIDIA_FALLBACK_MODEL?.trim() || 'mistralai/mistral-large-4-1t-a52b';
-    const fastFallback = env.NVIDIA_FAST_MODEL?.trim() || 'nvidia/nemotron-3.5-lightning-30b-a3b';
-
-    const seen = new Set<string>();
-    for (const model of [primaryNim, bigFallback, fastFallback]) {
-      if (!model || seen.has(model)) continue;
-      seen.add(model);
-      targets.push({
-        provider: 'nvidia-nim',
-        endpoint: `${nimBase}/chat/completions`,
-        apiKey: nimKey,
-        model,
-        isNemotron: model.includes('nemotron'),
-      });
-    }
+async function callNimChat(
+  target: ProviderTarget,
+  messages: Array<{ role: string; content: unknown }>,
+  maxTokens: number,
+  temperature: number,
+): Promise<string | null> {
+  const body: Record<string, unknown> = {
+    model: target.model,
+    messages,
+    max_tokens: maxTokens,
+    temperature,
+  };
+  if (target.isNemotron) {
+    body.chat_template_kwargs = { enable_thinking: false };
   }
 
-  return targets;
+  const res = await fetch(target.endpoint, {
+    method: 'POST',
+    headers: {
+      Authorization: `Bearer ${target.apiKey}`,
+      'Content-Type': 'application/json',
+    },
+    body: JSON.stringify(body),
+    signal: AbortSignal.timeout(14000),
+  });
+  if (!res.ok) return null;
+
+  const json = (await res.json()) as {
+    choices?: Array<{ message?: { content?: string | null } }>;
+  };
+  return json.choices?.[0]?.message?.content ?? null;
 }
 
 export async function analyzeWithFallback(
@@ -280,11 +289,10 @@ export async function analyzeWithFallback(
   env: WorkerProviderEnv,
 ): Promise<AnalyzeResponse | null> {
   const hasImage = Boolean(payload.imageDataUrl);
-  const targets = buildTargetChain(env, hasImage);
+  const targets = buildNimTargets(env, hasImage ? 'vision' : 'analyze_text');
   if (targets.length === 0) return null;
 
   const userPrompt = `Channel: ${payload.mode === 'live_call' ? 'Live phone/video call transcript' : 'SMS / WhatsApp / Email / Screenshot'}\n\nContent to inspect:\n${payload.text || '(No text provided; inspect the attached screenshot carefully.)'}`;
-
   const userContent = hasImage
     ? [
         { type: 'text', text: userPrompt },
@@ -296,65 +304,29 @@ export async function analyzeWithFallback(
     const target = targets[i];
     const started = Date.now();
     try {
-      const body: Record<string, unknown> = {
-        model: target.model,
-        messages: [
+      const content = await callNimChat(
+        target,
+        [
           { role: 'system', content: SYSTEM_PROMPT },
           { role: 'user', content: userContent },
         ],
-        temperature: 0.1,
-      };
-
-      if (target.provider === 'openai') {
-        body.max_completion_tokens = 650;
-        body.response_format = { type: 'json_object' };
-      } else {
-        body.max_tokens = 750;
-        if (target.isNemotron) {
-          body.chat_template_kwargs = { enable_thinking: false };
-        }
-      }
-
-      const res = await fetch(target.endpoint, {
-        method: 'POST',
-        headers: {
-          Authorization: `Bearer ${target.apiKey}`,
-          'Content-Type': 'application/json',
-        },
-        body: JSON.stringify(body),
-        signal: AbortSignal.timeout(12000),
-      });
-
-      if (!res.ok) continue;
-
-      const json = (await res.json()) as {
-        choices?: Array<{ message?: { content?: string | null } }>;
-      };
-      const content = json.choices?.[0]?.message?.content;
+        750,
+        0.1,
+      );
       if (!content) continue;
 
       const parsed = extractJsonObject(content);
       if (!parsed) continue;
 
       const latencyMs = Math.max(1, Date.now() - started);
-      return normalizeResponse(parsed, target.provider, target.model, latencyMs, i > 0);
+      return normalizeResponse(parsed, target.model, latencyMs, i > 0);
     } catch {
-      // Try next fallback model in chain.
+      // Try next NIM fallback.
     }
   }
 
   return null;
 }
-
-const ALLOWED_RECOVERY_HOSTS = new Set([
-  'cybercrime.gov.in',
-  'sancharsaathi.gov.in',
-  'accounts.google.com',
-  'support.google.com',
-  'faq.whatsapp.com',
-  'cert-in.org.in',
-  'rbi.org.in',
-]);
 
 function sanitizeRecoveryLinks(raw: unknown): Array<{ label: string; url: string }> {
   if (!Array.isArray(raw)) return [];
@@ -389,41 +361,8 @@ export async function askEmergencyAdvisor(
 ): Promise<EmergencyChatResponse | null> {
   const images = (attachments.images ?? []).slice(0, 4);
   const docs = (attachments.documents ?? []).slice(0, 4);
-  const baseTargets = buildTargetChain(env, images.length > 0);
-  if (baseTargets.length === 0) return null;
-
-  const nimKey = env.NVIDIA_API_KEY?.trim();
-  const nimBase = (env.NVIDIA_BASE_URL?.trim() || 'https://integrate.api.nvidia.com/v1').replace(/\/$/, '');
-
-  // When text-only, upgrade ArchAngel primary to 550B Ultra first, then Mistral Large 4, 120B VL, and OpenAI.
-  let orderedTargets: ProviderTarget[];
-  if (images.length > 0) {
-    orderedTargets = baseTargets;
-  } else {
-    const ultraModel = env.NVIDIA_ULTRA_MODEL?.trim() || 'nvidia/nemotron-3-ultra-550b-a55b';
-    const extraUltra: ProviderTarget[] = nimKey
-      ? [
-          {
-            provider: 'nvidia-nim',
-            endpoint: `${nimBase}/chat/completions`,
-            apiKey: nimKey,
-            model: ultraModel,
-            isNemotron: true,
-          },
-        ]
-      : [];
-    const seen = new Set<string>();
-    orderedTargets = [
-      ...extraUltra,
-      ...baseTargets.filter((t) => t.provider === 'nvidia-nim'),
-      ...baseTargets.filter((t) => t.provider === 'openai'),
-    ].filter((t) => {
-      const key = `${t.provider}:${t.model}`;
-      if (seen.has(key)) return false;
-      seen.add(key);
-      return true;
-    });
-  }
+  const targets = buildNimTargets(env, images.length > 0 ? 'vision' : 'archangel_text');
+  if (targets.length === 0) return null;
 
   const docContext =
     docs.length > 0
@@ -460,46 +399,16 @@ export async function askEmergencyAdvisor(
     }
   });
 
-  for (const target of orderedTargets) {
+  for (const target of targets) {
     try {
-      const body: Record<string, unknown> = {
-        model: target.model,
-        messages: apiMessages,
-        temperature: 0.2,
-      };
-      if (target.provider === 'openai') {
-        body.max_completion_tokens = 950;
-        body.response_format = { type: 'json_object' };
-      } else {
-        body.max_tokens = 950;
-        if (target.isNemotron) {
-          body.chat_template_kwargs = { enable_thinking: false };
-        }
-      }
-
-      const res = await fetch(target.endpoint, {
-        method: 'POST',
-        headers: {
-          Authorization: `Bearer ${target.apiKey}`,
-          'Content-Type': 'application/json',
-        },
-        body: JSON.stringify(body),
-        signal: AbortSignal.timeout(14000),
-      });
-      if (!res.ok) continue;
-
-      const json = (await res.json()) as {
-        choices?: Array<{ message?: { content?: string | null } }>;
-      };
-      const content = json.choices?.[0]?.message?.content;
+      const content = await callNimChat(target, apiMessages, 950, 0.2);
       if (!content) continue;
 
       const parsed = extractJsonObject(content);
       if (!parsed) {
-        // Wrap plain-text responses cleanly (e.g. coding/general demo prompts) instead of dropping them.
         return {
           ok: true,
-          reply: cleanPlainText(content, 'Here is my response.', 1800),
+          reply: cleanPlainText(content, 'Here is my response.', 2400),
           steps: [],
           escalateToAuthorities: false,
           recommendedLinks: [],
@@ -529,7 +438,7 @@ export async function askEmergencyAdvisor(
         offTopic: false,
       };
     } catch {
-      // Try next fallback model.
+      // Try next NIM model.
     }
   }
 
@@ -544,7 +453,7 @@ export async function analyzeDeepfakeFrames(
   const cleanFrames = frames.slice(0, 3);
   if (cleanFrames.length === 0) return null;
 
-  const targets = buildTargetChain(env, true);
+  const targets = buildNimTargets(env, 'vision');
   if (targets.length === 0) return null;
 
   const promptText =
@@ -553,9 +462,9 @@ export async function analyzeDeepfakeFrames(
 
   for (const target of targets) {
     try {
-      const body: Record<string, unknown> = {
-        model: target.model,
-        messages: [
+      const content = await callNimChat(
+        target,
+        [
           { role: 'system', content: DEEPFAKE_SYSTEM_PROMPT },
           {
             role: 'user',
@@ -565,34 +474,9 @@ export async function analyzeDeepfakeFrames(
             ],
           },
         ],
-        temperature: 0.1,
-      };
-
-      if (target.provider === 'openai') {
-        body.max_completion_tokens = 700;
-        body.response_format = { type: 'json_object' };
-      } else {
-        body.max_tokens = 750;
-        if (target.isNemotron) {
-          body.chat_template_kwargs = { enable_thinking: false };
-        }
-      }
-
-      const res = await fetch(target.endpoint, {
-        method: 'POST',
-        headers: {
-          Authorization: `Bearer ${target.apiKey}`,
-          'Content-Type': 'application/json',
-        },
-        body: JSON.stringify(body),
-        signal: AbortSignal.timeout(14000),
-      });
-      if (!res.ok) continue;
-
-      const json = (await res.json()) as {
-        choices?: Array<{ message?: { content?: string | null } }>;
-      };
-      const content = json.choices?.[0]?.message?.content;
+        750,
+        0.1,
+      );
       if (!content) continue;
 
       const parsed = extractJsonObject(content);
@@ -642,7 +526,7 @@ export async function analyzeDeepfakeFrames(
         nextSteps,
       };
     } catch {
-      // Try next vision fallback.
+      // Try next NIM vision model.
     }
   }
 

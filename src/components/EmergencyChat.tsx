@@ -285,9 +285,9 @@ export function EmergencyChat({ open, largeText, onClose }: EmergencyChatProps) 
       role="dialog"
       aria-modal="true"
       aria-label="ArchAngel Emergency Protector Chat"
-      className="fixed inset-0 z-50 flex items-center justify-center bg-ground-dark/90 p-3 sm:p-4"
+      className="ss-sheet-expand fixed inset-0 z-50 flex flex-col bg-graphite text-porcelain"
     >
-      <div className="flex max-h-[92vh] w-full max-w-xl flex-col rounded-md border-2 border-watermelon bg-graphite text-porcelain">
+      <div className="mx-auto flex h-full w-full max-w-3xl flex-col border-x border-border-dark bg-graphite">
         <div className="flex items-center justify-between border-b border-border-dark bg-ground-dark px-4 py-3">
           <div className="flex items-center gap-2">
             <ShieldAlert className="h-5 w-5 text-watermelon" />

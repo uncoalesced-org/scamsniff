@@ -2,6 +2,7 @@
 import { useRef, useState, type ChangeEvent } from 'react';
 import {
   AlertTriangle,
+  ClipboardPaste,
   ExternalLink,
   Film,
   Image as ImageIcon,
@@ -14,49 +15,17 @@ import {
 import { analyzeDeepfake, type DeepfakeResult } from '../lib/api';
 import { analyzeVoiceAudioFile, type AudioForensicReport } from '../lib/audioDeepfake';
 import { resizeImageFileToDataUrl } from '../lib/mockScreenshots';
-import { PALETTE } from '../lib/tokens';
 
 interface DeepfakeShieldProps {
   largeText: boolean;
 }
 
-function generateMockVideoCallFrame(): string {
-  const canvas = document.createElement('canvas');
-  canvas.width = 720;
-  canvas.height = 540;
-  const ctx = canvas.getContext('2d');
-  if (!ctx) return '';
-
-  ctx.fillStyle = PALETTE.groundDark;
-  ctx.fillRect(0, 0, 720, 540);
-
-  ctx.fillStyle = PALETTE.graphite;
-  ctx.fillRect(40, 34, 640, 72);
-  ctx.strokeStyle = PALETTE.moss;
-  ctx.lineWidth = 2;
-  ctx.strokeRect(40, 34, 640, 72);
-
-  ctx.fillStyle = PALETTE.sandyBrownTint;
-  ctx.font = 'bold 20px monospace';
-  ctx.fillText('MUMBAI CYBER CRIME DESK - LIVE VIDEO WARRANT', 72, 78);
-
-  ctx.fillStyle = PALETTE.borderDark;
-  ctx.fillRect(250, 145, 220, 230);
-  ctx.strokeStyle = PALETTE.watermelon;
-  ctx.lineWidth = 2;
-  ctx.strokeRect(250, 145, 220, 230);
-
-  ctx.fillStyle = PALETTE.porcelain;
-  ctx.font = 'bold 18px sans-serif';
-  ctx.fillText('Officer R. Sharma (CBI)', 260, 412);
-
-  ctx.fillStyle = PALETTE.watermelon;
-  ctx.fillRect(40, 444, 640, 62);
-  ctx.fillStyle = PALETTE.porcelain;
-  ctx.font = 'bold 18px monospace';
-  ctx.fillText('DO NOT END VIDEO CALL - STAY ON CAMERA OR FACE ARREST', 62, 482);
-
-  return canvas.toDataURL('image/jpeg', 0.85);
+async function loadDemoFaceDataUrl(): Promise<string> {
+  const res = await fetch('/deepfake-demo.jpg');
+  if (!res.ok) throw new Error('Could not load demo image.');
+  const blob = await res.blob();
+  const file = new File([blob], 'deepfake-demo.jpg', { type: blob.type || 'image/jpeg' });
+  return resizeImageFileToDataUrl(file, 960);
 }
 
 async function extractVideoKeyframes(file: File): Promise<string[]> {
@@ -181,9 +150,52 @@ export function DeepfakeShield({ largeText }: DeepfakeShieldProps) {
   };
 
   const handleDemoVideoFrame = async () => {
-    const frame = generateMockVideoCallFrame();
-    if (!frame) return;
-    await runDeepfakeScan([frame], 'Fake Mumbai Cyber Crime video call claiming Digital Arrest.');
+    try {
+      setError(null);
+      const frame = await loadDemoFaceDataUrl();
+      await runDeepfakeScan([frame], 'Fake Mumbai Cyber Crime video call claiming Digital Arrest.');
+    } catch {
+      setError('Could not load demo video frame.');
+    }
+  };
+
+  const handlePasteFromClipboardEvent = async (items: DataTransferItemList | undefined) => {
+    if (!items) return;
+    for (const item of Array.from(items)) {
+      if (item.type.startsWith('image/')) {
+        const file = item.getAsFile();
+        if (file) {
+          const url = await resizeImageFileToDataUrl(file, 960);
+          await runDeepfakeScan([url], contextNote);
+          return;
+        }
+      }
+    }
+    setError('No image found in clipboard. Right-click "Copy image" first, then press Ctrl+V here.');
+  };
+
+  const handlePasteButtonClick = async () => {
+    if (!navigator.clipboard || typeof navigator.clipboard.read !== 'function') {
+      setError('Click inside the paste box below and press Ctrl+V (or Cmd+V) to paste an image.');
+      return;
+    }
+    try {
+      setError(null);
+      const clipboardItems = await navigator.clipboard.read();
+      for (const item of clipboardItems) {
+        const imgType = item.types.find((t) => t.startsWith('image/'));
+        if (imgType) {
+          const blob = await item.getType(imgType);
+          const file = new File([blob], 'pasted-image.png', { type: imgType });
+          const url = await resizeImageFileToDataUrl(file, 960);
+          await runDeepfakeScan([url], contextNote);
+          return;
+        }
+      }
+      setError('No image found on clipboard. Copy an image first, then tap Paste Image.');
+    } catch {
+      setError('Browser blocked clipboard button access. Click the paste box below and press Ctrl+V.');
+    }
   };
 
   const verdictStyle =
@@ -254,6 +266,26 @@ export function DeepfakeShield({ largeText }: DeepfakeShieldProps) {
               <Mic className="h-4 w-4 text-palm-leaf" />
               <span>Voice Note / Audio Clip (100% On-Device)</span>
             </button>
+          </div>
+
+          <div
+            tabIndex={0}
+            role="region"
+            aria-label="Paste copied image here"
+            onPaste={(e) => void handlePasteFromClipboardEvent(e.clipboardData?.items)}
+            className="mt-3 flex flex-wrap items-center justify-between gap-2 rounded-sm border border-dashed border-border-dark bg-graphite px-3.5 py-3 text-xs text-muted-dark focus:border-watermelon focus:outline-none"
+          >
+            <span>Afraid to download the photo? Copy it, click here and press Ctrl+V.</span>
+            <button
+              type="button"
+              disabled={checking}
+              onClick={() => void handlePasteButtonClick()}
+              className="inline-flex items-center gap-1.5 rounded-sm border border-border-dark bg-ground-dark px-2.5 py-1.5 font-mono text-xs text-porcelain transition-colors hover:border-porcelain disabled:opacity-60"
+            >
+              <ClipboardPaste className="h-3.5 w-3.5 text-watermelon" />
+              <span>Paste Image</span>
+            </button>
+          </div>
 
             <input
               ref={imageInputRef}
@@ -270,14 +302,13 @@ export function DeepfakeShield({ largeText }: DeepfakeShieldProps) {
               onChange={(e) => void handleVideoPick(e)}
               className="hidden"
             />
-            <input
-              ref={audioInputRef}
-              type="file"
-              accept="audio/*,.mp3,.wav,.m4a,.ogg,.webm"
-              onChange={(e) => void handleAudioPick(e)}
-              className="hidden"
-            />
-          </div>
+          <input
+            ref={audioInputRef}
+            type="file"
+            accept="audio/*,.mp3,.wav,.m4a,.ogg,.webm"
+            onChange={(e) => void handleAudioPick(e)}
+            className="hidden"
+          />
 
           {error && (
             <p className="mt-3 rounded-sm border border-sandy-brown-shade bg-graphite px-3 py-2 text-xs text-sandy-brown-tint">
@@ -320,7 +351,7 @@ export function DeepfakeShield({ largeText }: DeepfakeShieldProps) {
         <section className="rounded-md border border-border-dark bg-ground-dark p-4">
           <p className="ss-eyebrow">AI Watermarks & Google DeepMind SynthID</p>
           <p className="mt-1.5 text-xs text-muted-dark">
-            ScamSniff checks visual and waveform artifacts locally and via vision AI. For Google-generated AI images, video, and audio (Imagen, Veo, Lyria), Google DeepMind embeds imperceptible <strong className="text-porcelain">SynthID</strong> watermarks for provenance verification.
+            ScamSniffer checks visual and waveform artifacts locally and via vision AI. For Google-generated AI images, video, and audio (Imagen, Veo, Lyria), Google DeepMind embeds imperceptible <strong className="text-porcelain">SynthID</strong> watermarks for provenance verification.
           </p>
           <a
             href="https://deepmind.google/models/synthid/"

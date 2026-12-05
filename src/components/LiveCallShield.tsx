@@ -100,7 +100,7 @@ export function LiveCallShield({
       <section className="rounded-md border border-border-dark bg-ground-dark p-5">
         <p className="ss-eyebrow">Speakerphone Co-Pilot</p>
         <h2 className={`ss-heading mt-1.5 text-porcelain ${largeText ? 'text-2xl' : 'text-lg'}`}>
-          Put the caller on speaker. ScamSniff listens for pressure traps live.
+          Put the caller on speaker. ScamSniffer listens for pressure traps live.
         </h2>
         <p className={`mt-2 text-muted-dark ${largeText ? 'text-base' : 'text-sm'}`}>
           Every phrase is checked on your device in under 1 ms, then verified by AI so you know if it is a fake arrest or voice-clone trap before acting.

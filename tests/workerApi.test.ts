@@ -1,11 +1,13 @@
 // Engineered by uncoalesced
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import worker from '../worker/index';
+import { resetEdgeRateLimitsForTest } from '../worker/rateLimit';
 
 const originalFetch = globalThis.fetch;
 
 afterEach(() => {
   globalThis.fetch = originalFetch;
+  resetEdgeRateLimitsForTest();
   vi.restoreAllMocks();
 });
 
@@ -33,7 +35,7 @@ const SAMPLE_AI_JSON = JSON.stringify({
   ],
 });
 
-describe('ScamSniff Worker API routes', () => {
+describe('ScamSniffer Worker API routes & security controls', () => {
   it('allows display-capture, camera, and picture-in-picture in Permissions-Policy', async () => {
     const req = new Request('https://scamsniff.uncoalesced.com/api/health');
     const res = await worker.fetch(req, {});
@@ -41,6 +43,32 @@ describe('ScamSniff Worker API routes', () => {
     expect(policy).toContain('display-capture=(self)');
     expect(policy).toContain('camera=(self)');
     expect(policy).toContain('picture-in-picture=(self)');
+  });
+
+  it('blocks cross-origin POST requests with 403', async () => {
+    const req = new Request('https://scamsniff.uncoalesced.com/api/analyze', {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+        Origin: 'https://evil-attacker.example',
+      },
+      body: JSON.stringify({ mode: 'message', text: 'Test' }),
+    });
+    const res = await worker.fetch(req, { NVIDIA_API_KEY: 'nvapi-nim-secret' });
+    expect(res.status).toBe(403);
+  });
+
+  it('rejects oversized POST /api/analyze requests with 413 before parsing JSON', async () => {
+    const req = new Request('https://scamsniff.uncoalesced.com/api/analyze', {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+        'Content-Length': '7000000',
+      },
+      body: '{}',
+    });
+    const res = await worker.fetch(req, { NVIDIA_API_KEY: 'nvapi-nim-secret' });
+    expect(res.status).toBe(413);
   });
 
   it('rejects empty or invalid POST /api/analyze payloads with 400', async () => {
@@ -84,7 +112,6 @@ describe('ScamSniff Worker API routes', () => {
     });
 
     const res = await worker.fetch(req, {
-      OPENAI_API_KEY: 'sk-openai-secret',
       NVIDIA_API_KEY: 'nvapi-nim-secret',
       NVIDIA_VISION_MODEL: 'nvidia/nemotron-3.5-super-vl-120b-a12b',
     });
@@ -95,7 +122,6 @@ describe('ScamSniff Worker API routes', () => {
     expect(calledUrls[0].model).toBe('nvidia/nemotron-3.5-super-vl-120b-a12b');
 
     const raw = await res.text();
-    expect(raw).not.toContain('sk-openai-secret');
     expect(raw).not.toContain('nvapi-nim-secret');
 
     const data = JSON.parse(raw);
@@ -105,12 +131,12 @@ describe('ScamSniff Worker API routes', () => {
     expect(data.fallbackUsed).toBe(false);
   });
 
-  it('falls back cleanly from OpenAI 429 to NVIDIA NIM flagship on text analysis', async () => {
+  it('falls back cleanly within NVIDIA NIM from 120B to Mistral Large 4 on text 429', async () => {
     const modelsTried: string[] = [];
     globalThis.fetch = vi.fn(async (_input, init) => {
       const body = JSON.parse(String(init?.body ?? '{}')) as { model?: string };
       modelsTried.push(body.model ?? '');
-      if (body.model === 'gpt-6-luna') {
+      if (body.model === 'nvidia/nemotron-3.5-super-vl-120b-a12b') {
         return new Response(JSON.stringify({ error: { message: 'rate limit' } }), { status: 429 });
       }
       return new Response(
@@ -129,20 +155,49 @@ describe('ScamSniff Worker API routes', () => {
     });
 
     const res = await worker.fetch(req, {
-      OPENAI_API_KEY: 'sk-openai-secret',
-      OPENAI_TEXT_MODEL: 'gpt-6-luna',
       NVIDIA_API_KEY: 'nvapi-nim-secret',
       NVIDIA_TEXT_MODEL: 'nvidia/nemotron-3.5-super-vl-120b-a12b',
+      NVIDIA_FALLBACK_MODEL: 'mistralai/mistral-large-4-1t-a52b',
     });
 
     expect(res.status).toBe(200);
-    expect(modelsTried).toEqual(['gpt-6-luna', 'nvidia/nemotron-3.5-super-vl-120b-a12b']);
+    expect(modelsTried).toEqual([
+      'nvidia/nemotron-3.5-super-vl-120b-a12b',
+      'mistralai/mistral-large-4-1t-a52b',
+    ]);
     const data = await res.json();
     expect(data.providerUsed).toBe('nvidia-nim');
     expect(data.fallbackUsed).toBe(true);
   });
 
-  it('returns 503 cleanly if all upstream providers fail', async () => {
+  it('rate-limits /api/analyze at 20 requests per 60 seconds per IP', async () => {
+    globalThis.fetch = vi.fn(async () =>
+      new Response(
+        JSON.stringify({ choices: [{ message: { content: SAMPLE_AI_JSON } }] }),
+        { status: 200, headers: { 'Content-Type': 'application/json' } },
+      ),
+    ) as typeof fetch;
+
+    for (let i = 0; i < 20; i++) {
+      const req = new Request('https://scamsniff.uncoalesced.com/api/analyze', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json', 'CF-Connecting-IP': '198.51.100.99' },
+        body: JSON.stringify({ mode: 'message', text: 'Test message' }),
+      });
+      const res = await worker.fetch(req, { NVIDIA_API_KEY: 'nvapi-nim-secret' });
+      expect(res.status).toBe(200);
+    }
+
+    const blocked = new Request('https://scamsniff.uncoalesced.com/api/analyze', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', 'CF-Connecting-IP': '198.51.100.99' },
+      body: JSON.stringify({ mode: 'message', text: '21st request' }),
+    });
+    const blockedRes = await worker.fetch(blocked, { NVIDIA_API_KEY: 'nvapi-nim-secret' });
+    expect(blockedRes.status).toBe(429);
+  });
+
+  it('returns 503 cleanly if all upstream NIM models fail', async () => {
     globalThis.fetch = vi.fn(async () => new Response('upstream error', { status: 503 })) as typeof fetch;
 
     const req = new Request('https://scamsniff.uncoalesced.com/api/analyze', {
@@ -151,10 +206,7 @@ describe('ScamSniff Worker API routes', () => {
       body: JSON.stringify({ mode: 'message', text: 'Send OTP now.' }),
     });
 
-    const res = await worker.fetch(req, {
-      OPENAI_API_KEY: 'sk-openai-secret',
-      NVIDIA_API_KEY: 'nvapi-nim-secret',
-    });
+    const res = await worker.fetch(req, { NVIDIA_API_KEY: 'nvapi-nim-secret' });
 
     expect(res.status).toBe(503);
     const data = await res.json();
@@ -162,13 +214,13 @@ describe('ScamSniff Worker API routes', () => {
     expect(data.error).toBe('all_providers_unavailable');
   });
 
-  it('returns 503 with web-speech fallback on /api/transcribe when key unset or OpenAI fails', async () => {
-    const noKeyReq = new Request('https://scamsniff.uncoalesced.com/api/transcribe', {
+  it('returns 503 with web-speech fallback on /api/transcribe', async () => {
+    const req = new Request('https://scamsniff.uncoalesced.com/api/transcribe', {
       method: 'POST',
     });
-    const noKeyRes = await worker.fetch(noKeyReq, {});
-    expect(noKeyRes.status).toBe(503);
-    const noKeyData = await noKeyRes.json();
-    expect(noKeyData.fallback).toBe('web-speech');
+    const res = await worker.fetch(req, {});
+    expect(res.status).toBe(503);
+    const data = await res.json();
+    expect(data.fallback).toBe('web-speech');
   });
 });

@@ -4,13 +4,12 @@ import path from 'node:path';
 import { describe, expect, it } from 'vitest';
 import worker from '../worker/index';
 
-describe('ScamSniff baseline scaffold', () => {
+describe('ScamSniffer baseline scaffold', () => {
   it('returns readiness status on GET /api/health without leaking secrets', async () => {
     const req = new Request('https://scamsniff.uncoalesced.com/api/health');
     const res = await worker.fetch(req, {
       APP_ENV: 'test',
       APP_DOMAIN: 'scamsniff.uncoalesced.com',
-      OPENAI_API_KEY: 'sk-test-secret',
       NVIDIA_API_KEY: 'nvapi-test-secret',
     });
 
@@ -19,14 +18,12 @@ describe('ScamSniff baseline scaffold', () => {
     expect(res.headers.get('X-Content-Type-Options')).toBe('nosniff');
 
     const raw = await res.text();
-    expect(raw).not.toContain('sk-test-secret');
     expect(raw).not.toContain('nvapi-test-secret');
 
     const data = JSON.parse(raw);
     expect(data.ok).toBe(true);
-    expect(data.providers.openai.configured).toBe(true);
-    expect(data.providers.openai.textModel).toBe('gpt-6-luna');
     expect(data.providers.nvidiaNim.configured).toBe(true);
+    expect(data.providers.nvidiaNim.ultraModel).toBe('nvidia/nemotron-3-ultra-550b-a55b');
   });
 
   it('returns 404 for unknown /api/* routes', async () => {

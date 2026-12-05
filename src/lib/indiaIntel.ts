@@ -85,6 +85,69 @@ const OFFICIAL_SMS_CODES = new Set([
   'TRAIND',
 ]);
 
+const VERIFIED_OFFICIAL_NUMBERS: Record<string, { title: string; detail: string }> = {
+  '14448': {
+    title: 'Official RBI Integrated Ombudsman Helpline (14448)',
+    detail: '14448 is the Reserve Bank of India toll-free helpline for bank, NBFC, and digital payment complaints.',
+  },
+  '14440': {
+    title: 'Official RBI Kehta Hai Missed-Call Helpline (14440)',
+    detail: '14440 is the official Reserve Bank of India missed-call awareness number for safe digital banking.',
+  },
+  '9999041935': {
+    title: 'Official RBI Kehta Hai Verified WhatsApp (+91 99990 41935)',
+    detail: '9999041935 is the official Reserve Bank of India WhatsApp public awareness channel. Look for the verified badge.',
+  },
+  '1930': {
+    title: 'Official National Cyber Crime Helpline (1930)',
+    detail: '1930 is India Ministry of Home Affairs helpline for reporting cyber fraud and freezing stolen funds.',
+  },
+  '112': {
+    title: 'Official India National Emergency & Police (112)',
+    detail: '112 is India official single emergency response number for police, fire, and urgent safety threats.',
+  },
+  '100': {
+    title: 'Official India Police Helpline (100)',
+    detail: '100 connects directly to Indian Police emergency dispatch.',
+  },
+  '1915': {
+    title: 'Official National Consumer Helpline (1915)',
+    detail: '1915 is the Government of India Consumer Affairs helpline.',
+  },
+  '1947': {
+    title: 'Official UIDAI Aadhaar Helpline (1947)',
+    detail: '1947 is the official toll-free Aadhaar support number managed by UIDAI.',
+  },
+  '1909': {
+    title: 'Official TRAI Spam & DND Helpline (1909)',
+    detail: '1909 is the Telecom Regulatory Authority of India number to report spam calls and SMS.',
+  },
+  '18001201740': {
+    title: 'Official NPCI UPI Helpline (1800 120 1740)',
+    detail: '1800 120 1740 is the official NPCI toll-free support number for UPI transaction guidance.',
+  },
+  '1800112211': {
+    title: 'Official SBI Toll-Free Helpline (1800 11 2211)',
+    detail: 'Official State Bank of India customer support number. Still never share any OTP or PIN.',
+  },
+  '18004253800': {
+    title: 'Official SBI Toll-Free Helpline (1800 425 3800)',
+    detail: 'Official State Bank of India customer support number. Still never share any OTP or PIN.',
+  },
+  '18001600': {
+    title: 'Official HDFC Bank Helpline (1800 1600)',
+    detail: 'Official HDFC Bank customer care helpline. Still never share any OTP or PIN.',
+  },
+  '18002600': {
+    title: 'Official HDFC Bank Helpline (1800 2600)',
+    detail: 'Official HDFC Bank customer care helpline. Still never share any OTP or PIN.',
+  },
+  '18001080': {
+    title: 'Official ICICI Bank Helpline (1800 1080)',
+    detail: 'Official ICICI Bank customer care helpline. Still never share any OTP or PIN.',
+  },
+};
+
 const HIGH_RISK_COUNTRY_PREFIXES: Array<{ code: string; region: string }> = [
   { code: '+92', region: 'Pakistan (+92)' },
   { code: '+855', region: 'Cambodia (+855) - common Digital Arrest scam hub' },
@@ -240,6 +303,26 @@ export function inspectIndiaIdentifier(rawInput: string): IndiaIdReport {
   const digitsAndPlus = compact.replace(/[\s()-]/g, '');
   if (/^\+?\d{4,15}$/.test(digitsAndPlus)) {
     const plainDigits = digitsAndPlus.replace(/^\+/, '');
+    const normalizedOfficial =
+      plainDigits.startsWith('91') && plainDigits.length === 12
+        ? plainDigits.slice(2)
+        : plainDigits.replace(/^0+/, '');
+
+    const officialHit =
+      VERIFIED_OFFICIAL_NUMBERS[plainDigits] ?? VERIFIED_OFFICIAL_NUMBERS[normalizedOfficial];
+    if (officialHit) {
+      return {
+        inputType: 'phone',
+        riskLevel: 'safe',
+        title: officialHit.title,
+        plainExplanation: officialHit.detail,
+        rulesTriggered: ['Matched verified official RBI, Government, NPCI, or Bank helpline safe-list.'],
+        nextStep:
+          'Even on official channels, never share your OTP, CVV, or UPI PIN. Dial the number yourself rather than trusting caller ID alone.',
+        cybercrimeUrl: CYBERCRIME_URL,
+        chakshuUrl: CHAKSHU_URL,
+      };
+    }
 
     if (/^1600\d{6}$/.test(plainDigits)) {
       return {

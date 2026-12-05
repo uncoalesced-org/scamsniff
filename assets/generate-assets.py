@@ -168,11 +168,11 @@ def render_banner_svg(tokens: dict, cells: list[dict], seed: int) -> str:
     text_x = mark_x + mark_box + 44
     parts.append(
         f'<text x="{text_x}" y="152" font-family="{mono}" font-weight="600" '
-        f'font-size="62" fill="{ink}" letter-spacing="-1">scamsniff</text>'
+        f'font-size="62" fill="{ink}" letter-spacing="-1">ScamSniffer</text>'
     )
     parts.append(
         f'<text x="{text_x}" y="192" font-family="{mono}" font-weight="400" '
-        f'font-size="16" fill="{watermelon}" letter-spacing="1.2">SCAMSNIFF.UNCOALESCED.COM</text>'
+        f'font-size="16" fill="{watermelon}" letter-spacing="1.2">SCAMSNIFFER.UNCOALESCED.COM</text>'
     )
     parts.append(
         f'<text x="{text_x}" y="220" font-family="{mono}" font-weight="400" '

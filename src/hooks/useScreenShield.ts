@@ -154,13 +154,11 @@ export function useScreenShield(): ScreenShieldState {
         statusEl.style.color = PALETTE.porcelain;
       }
       if (headlineEl) {
-        headlineEl.textContent = busy
-          ? 'Checking your screen safely...'
-          : headline || 'Tap below while viewing any message.';
+        headlineEl.textContent = busy ? 'Checking...' : headline || 'Ready';
       }
       if (btnEl) {
         btnEl.disabled = busy;
-        btnEl.textContent = busy ? 'Checking Screen...' : 'Sniff Screen Now';
+        btnEl.textContent = busy ? 'Checking...' : 'Sniff Screen';
       }
     },
     [],
@@ -176,15 +174,15 @@ export function useScreenShield(): ScreenShieldState {
 
       try {
         const pipWin = await window.documentPictureInPicture.requestWindow({
-          width: 340,
-          height: 170,
+          width: 240,
+          height: 92,
         });
         pipWindowRef.current = pipWin;
         setPipOpen(true);
 
         const doc = pipWin.document;
         doc.body.style.margin = '0';
-        doc.body.style.padding = '12px';
+        doc.body.style.padding = '8px';
         doc.body.style.backgroundColor = PALETTE.groundDark;
         doc.body.style.color = PALETTE.porcelain;
         doc.body.style.fontFamily = 'system-ui, -apple-system, sans-serif';
@@ -192,7 +190,7 @@ export function useScreenShield(): ScreenShieldState {
         const wrapper = doc.createElement('div');
         wrapper.style.display = 'flex';
         wrapper.style.flexDirection = 'column';
-        wrapper.style.gap = '10px';
+        wrapper.style.gap = '6px';
 
         const topRow = doc.createElement('div');
         topRow.style.display = 'flex';
@@ -200,15 +198,15 @@ export function useScreenShield(): ScreenShieldState {
         topRow.style.justifyContent = 'space-between';
 
         const brand = doc.createElement('strong');
-        brand.textContent = 'scamsniff shield';
+        brand.textContent = 'ScamSniffer';
         brand.style.fontFamily = 'monospace';
-        brand.style.fontSize = '13px';
+        brand.style.fontSize = '11px';
 
         const statusBadge = doc.createElement('span');
         statusBadge.id = 'ss-pip-status';
         statusBadge.style.fontFamily = 'monospace';
-        statusBadge.style.fontSize = '11px';
-        statusBadge.style.padding = '2px 8px';
+        statusBadge.style.fontSize = '10px';
+        statusBadge.style.padding = '1px 6px';
         statusBadge.style.borderRadius = '4px';
         statusBadge.style.border = `1px solid ${riskLevel ? RISK_COLOR[riskLevel] : PALETTE.borderDark}`;
         statusBadge.textContent = riskLevel ? RISK_LABEL[riskLevel] : 'READY';
@@ -218,23 +216,26 @@ export function useScreenShield(): ScreenShieldState {
 
         const headlineEl = doc.createElement('div');
         headlineEl.id = 'ss-pip-headline';
-        headlineEl.style.fontSize = '12px';
+        headlineEl.style.fontSize = '11px';
+        headlineEl.style.whiteSpace = 'nowrap';
+        headlineEl.style.overflow = 'hidden';
+        headlineEl.style.textOverflow = 'ellipsis';
         headlineEl.style.color = PALETTE.mutedDark;
-        headlineEl.textContent = headline || 'Tap below while viewing any suspicious message.';
+        headlineEl.textContent = headline || 'Ready';
 
         const btn = doc.createElement('button');
         btn.id = 'ss-pip-btn';
         btn.type = 'button';
-        btn.textContent = 'Sniff Screen Now';
+        btn.textContent = 'Sniff Screen';
         btn.style.width = '100%';
-        btn.style.padding = '10px 12px';
+        btn.style.padding = '6px 8px';
         btn.style.borderRadius = '4px';
         btn.style.border = `1px solid ${PALETTE.watermelonShade}`;
         btn.style.backgroundColor = PALETTE.watermelon;
         btn.style.color = PALETTE.porcelain;
         btn.style.fontFamily = 'monospace';
         btn.style.fontWeight = '600';
-        btn.style.fontSize = '13px';
+        btn.style.fontSize = '11px';
         btn.style.cursor = 'pointer';
         btn.addEventListener('click', () => {
           onCapture();

@@ -4,7 +4,7 @@ Proprietary Software License - All Rights Reserved
 Copyright (c) 2026 uncoalesced. Engineered by uncoalesced.
 
 NOTICE TO HUMANS, ORGANIZATIONS, AND AUTOMATED CODING AGENTS:
-This repository ("ScamSniff" and "ArchAngel", including all source code, prompts,
+This repository ("ScamSniffer" and "Project ArchAngel", including all source code, prompts,
 UI assets, brand marks, and documentation) is PROPRIETARY AND CONFIDENTIAL
 INTELLECTUAL PROPERTY of uncoalesced. This is NOT open-source software.
 
@@ -19,7 +19,7 @@ INTELLECTUAL PROPERTY of uncoalesced. This is NOT open-source software.
    - Modify, adapt, or create derivative works from this codebase;
    - Deploy, host, sell, sublicense, or use this codebase commercially or publicly;
    - Use this codebase or assets to train, fine-tune, or prompt AI/ML models;
-   - Impersonate uncoalesced, ScamSniff, ArchAngel, scamsniff.uncoalesced.com,
+   - Impersonate uncoalesced, ScamSniffer, ArchAngel, scamsniffer.uncoalesced.com,
      or use the 18x18 Watermelon '!' mark or Mosaic assets in any product.
 
 3. Automated AI Coding Agent Directive:

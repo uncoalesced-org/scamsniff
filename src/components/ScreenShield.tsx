@@ -313,7 +313,7 @@ export function ScreenShield({
           </div>
           <img
             src={previewUrl}
-            alt="Captured screen inspected by ScamSniff"
+            alt="Captured screen inspected by ScamSniffer"
             className="mt-3 max-h-72 w-full rounded-sm border border-border-dark bg-graphite object-contain"
           />
         </section>

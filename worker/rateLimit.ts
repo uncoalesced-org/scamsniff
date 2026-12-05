@@ -1,5 +1,5 @@
 // Engineered by uncoalesced
-const MAX_REQUESTS = 10;
+const DEFAULT_MAX_REQUESTS = 10;
 const WINDOW_MS = 60_000;
 
 // Ephemeral per-isolate sliding window map. Never logged or persisted.
@@ -11,12 +11,16 @@ export interface EdgeRateLimitResult {
   retryAfterSeconds: number;
 }
 
-export function checkEdgeRateLimit(clientKey: string, now = Date.now()): EdgeRateLimitResult {
+export function checkEdgeRateLimit(
+  clientKey: string,
+  now = Date.now(),
+  maxRequests = DEFAULT_MAX_REQUESTS,
+): EdgeRateLimitResult {
   const key = clientKey || 'anonymous';
   const existing = buckets.get(key) ?? [];
   const recent = existing.filter((t) => now - t < WINDOW_MS);
 
-  if (recent.length >= MAX_REQUESTS) {
+  if (recent.length >= maxRequests) {
     buckets.set(key, recent);
     const oldest = recent[0];
     const retryAfterSeconds = Math.max(1, Math.ceil((WINDOW_MS - (now - oldest)) / 1000));
@@ -26,7 +30,6 @@ export function checkEdgeRateLimit(clientKey: string, now = Date.now()): EdgeRat
   recent.push(now);
   buckets.set(key, recent);
 
-  // Keep memory bounded if many distinct visitors arrive.
   if (buckets.size > 2000) {
     for (const [k, stamps] of buckets.entries()) {
       const fresh = stamps.filter((t) => now - t < WINDOW_MS);
@@ -40,7 +43,7 @@ export function checkEdgeRateLimit(clientKey: string, now = Date.now()): EdgeRat
 
   return {
     allowed: true,
-    remaining: Math.max(0, MAX_REQUESTS - recent.length),
+    remaining: Math.max(0, maxRequests - recent.length),
     retryAfterSeconds: 0,
   };
 }

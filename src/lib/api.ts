@@ -2,14 +2,10 @@
 import type { AnalyzeRequest, AnalyzeResponse } from './types';
 
 export interface ProviderSummary {
-  openai: {
-    configured: boolean;
-    textModel: string;
-    audioModel: string;
-  };
   nvidiaNim: {
     configured: boolean;
     baseUrl: string;
+    ultraModel?: string;
     textModel?: string;
     fallbackModel?: string;
     visionModel?: string;

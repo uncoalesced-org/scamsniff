@@ -1,6 +1,6 @@
 // Engineered by uncoalesced
 //
-// ScamSniff edge API Worker.
+// ScamSniffer (Project ArchAngel) edge API Worker.
 // Static SPA assets are served directly by Cloudflare Edge via [assets] in
 // wrangler.toml (`run_worker_first = ["/api/*"]`), so page views cost zero
 // Worker invocations. Only /api/* requests execute here within Free-plan
@@ -24,9 +24,6 @@ export interface Env {
   ASSETS?: AssetsBinding;
   APP_ENV?: string;
   APP_DOMAIN?: string;
-  OPENAI_API_KEY?: string;
-  OPENAI_TEXT_MODEL?: string;
-  OPENAI_AUDIO_MODEL?: string;
   NVIDIA_API_KEY?: string;
   NVIDIA_BASE_URL?: string;
   NVIDIA_ULTRA_MODEL?: string;
@@ -52,6 +49,8 @@ const CSP =
 const LOCAL_HOSTS = new Set(['localhost', '127.0.0.1', '[::1]']);
 const MAX_TEXT_CHARS = 8000;
 const MAX_IMAGE_CHARS = 2_800_000;
+const MAX_ANALYZE_BYTES = 6_000_000;
+const MAX_EMERGENCY_BYTES = 10_000_000;
 const DATA_URL_IMAGE_RX = /^data:image\/(?:png|jpeg|jpg|webp);base64,[A-Za-z0-9+/=]+$/;
 
 function jsonResponse(body: unknown, init: ResponseInit = {}): Response {
@@ -73,16 +72,73 @@ export function withSecurityHeaders(response: Response): Response {
   return new Response(response.body, { status: response.status, headers });
 }
 
+function getClientIp(request: Request): string {
+  return (
+    request.headers.get('CF-Connecting-IP')?.trim() ||
+    request.headers.get('X-Forwarded-For')?.split(',')[0]?.trim() ||
+    'local-client'
+  );
+}
+
+function isAllowedPostOrigin(request: Request, url: URL): boolean {
+  const originHeader = request.headers.get('Origin');
+  if (!originHeader) return true;
+  try {
+    const originUrl = new URL(originHeader);
+    return (
+      originUrl.hostname === url.hostname ||
+      (LOCAL_HOSTS.has(originUrl.hostname) && LOCAL_HOSTS.has(url.hostname))
+    );
+  } catch {
+    return false;
+  }
+}
+
+async function readBoundedJson(
+  request: Request,
+  maxBytes: number,
+): Promise<{ ok: true; data: unknown } | { ok: false; response: Response }> {
+  const declaredLen = Number(request.headers.get('Content-Length') ?? '0');
+  if (Number.isFinite(declaredLen) && declaredLen > maxBytes) {
+    return {
+      ok: false,
+      response: jsonResponse({ ok: false, message: 'Request payload too large.' }, { status: 413 }),
+    };
+  }
+
+  let rawText: string;
+  try {
+    rawText = await request.text();
+  } catch {
+    return {
+      ok: false,
+      response: jsonResponse({ ok: false, message: 'Could not read request body.' }, { status: 400 }),
+    };
+  }
+
+  if (new TextEncoder().encode(rawText).byteLength > maxBytes) {
+    return {
+      ok: false,
+      response: jsonResponse({ ok: false, message: 'Request payload too large.' }, { status: 413 }),
+    };
+  }
+
+  try {
+    return { ok: true, data: JSON.parse(rawText) };
+  } catch {
+    return {
+      ok: false,
+      response: jsonResponse({ ok: false, message: 'Invalid JSON request body.' }, { status: 400 }),
+    };
+  }
+}
+
 function getProviderReadiness(env: Env) {
   return {
-    openai: {
-      configured: Boolean(env.OPENAI_API_KEY?.trim()),
-      textModel: env.OPENAI_TEXT_MODEL ?? 'gpt-6-luna',
-      audioModel: env.OPENAI_AUDIO_MODEL ?? 'gpt-transcribe',
-    },
     nvidiaNim: {
       configured: Boolean(env.NVIDIA_API_KEY?.trim()),
       baseUrl: env.NVIDIA_BASE_URL ?? 'https://integrate.api.nvidia.com/v1',
+      ultraModel: env.NVIDIA_ULTRA_MODEL ?? 'nvidia/nemotron-3-ultra-550b-a55b',
       textModel: env.NVIDIA_TEXT_MODEL ?? 'nvidia/nemotron-3.5-super-vl-120b-a12b',
       fallbackModel: env.NVIDIA_FALLBACK_MODEL ?? 'mistralai/mistral-large-4-1t-a52b',
       visionModel: env.NVIDIA_VISION_MODEL ?? 'nvidia/nemotron-3.5-super-vl-120b-a12b',
@@ -91,13 +147,18 @@ function getProviderReadiness(env: Env) {
 }
 
 async function handleAnalyze(request: Request, env: Env): Promise<Response> {
-  let rawBody: unknown;
-  try {
-    rawBody = await request.json();
-  } catch {
-    return jsonResponse({ ok: false, message: 'Invalid JSON request body.' }, { status: 400 });
+  const limit = checkEdgeRateLimit(`analyze:${getClientIp(request)}`, Date.now(), 20);
+  if (!limit.allowed) {
+    return jsonResponse(
+      { ok: false, rateLimited: true, retryAfterSeconds: limit.retryAfterSeconds, message: 'Too many scan requests right now. Please wait a few seconds.' },
+      { status: 429 },
+    );
   }
 
+  const parsedBody = await readBoundedJson(request, MAX_ANALYZE_BYTES);
+  if (!parsedBody.ok) return parsedBody.response;
+
+  const rawBody = parsedBody.data;
   if (!rawBody || typeof rawBody !== 'object') {
     return jsonResponse({ ok: false, message: 'Request body must be a JSON object.' }, { status: 400 });
   }
@@ -145,12 +206,7 @@ async function handleAnalyze(request: Request, env: Env): Promise<Response> {
 }
 
 async function handleEmergency(request: Request, env: Env): Promise<Response> {
-  const clientIp =
-    request.headers.get('CF-Connecting-IP')?.trim() ||
-    request.headers.get('X-Forwarded-For')?.split(',')[0]?.trim() ||
-    'local-client';
-
-  const limit = checkEdgeRateLimit(clientIp);
+  const limit = checkEdgeRateLimit(`emergency:${getClientIp(request)}`, Date.now(), 10);
   if (!limit.allowed) {
     return jsonResponse(
       {
@@ -163,13 +219,10 @@ async function handleEmergency(request: Request, env: Env): Promise<Response> {
     );
   }
 
-  let rawBody: unknown;
-  try {
-    rawBody = await request.json();
-  } catch {
-    return jsonResponse({ ok: false, message: 'Invalid JSON request body.' }, { status: 400 });
-  }
+  const parsedBody = await readBoundedJson(request, MAX_EMERGENCY_BYTES);
+  if (!parsedBody.ok) return parsedBody.response;
 
+  const rawBody = parsedBody.data;
   if (!rawBody || typeof rawBody !== 'object') {
     return jsonResponse({ ok: false, message: 'Request body must be an object.' }, { status: 400 });
   }
@@ -259,13 +312,18 @@ async function handleEmergency(request: Request, env: Env): Promise<Response> {
 }
 
 async function handleDeepfake(request: Request, env: Env): Promise<Response> {
-  let rawBody: unknown;
-  try {
-    rawBody = await request.json();
-  } catch {
-    return jsonResponse({ ok: false, message: 'Invalid JSON request body.' }, { status: 400 });
+  const limit = checkEdgeRateLimit(`deepfake:${getClientIp(request)}`, Date.now(), 20);
+  if (!limit.allowed) {
+    return jsonResponse(
+      { ok: false, rateLimited: true, retryAfterSeconds: limit.retryAfterSeconds, message: 'Too many requests right now. Please wait a few seconds.' },
+      { status: 429 },
+    );
   }
 
+  const parsedBody = await readBoundedJson(request, MAX_ANALYZE_BYTES);
+  if (!parsedBody.ok) return parsedBody.response;
+
+  const rawBody = parsedBody.data;
   if (!rawBody || typeof rawBody !== 'object') {
     return jsonResponse({ ok: false, message: 'Request body must be an object.' }, { status: 400 });
   }
@@ -296,73 +354,6 @@ async function handleDeepfake(request: Request, env: Env): Promise<Response> {
   return jsonResponse(result);
 }
 
-async function handleTranscribe(request: Request, env: Env): Promise<Response> {
-  const openaiKey = env.OPENAI_API_KEY?.trim();
-  if (!openaiKey) {
-    return jsonResponse(
-      {
-        ok: false,
-        fallback: 'web-speech',
-        message: 'Live browser speech recognition is active.',
-      },
-      { status: 503 },
-    );
-  }
-
-  let incomingForm: FormData;
-  try {
-    incomingForm = await request.formData();
-  } catch {
-    return jsonResponse({ ok: false, message: 'Expected multipart form-data with audio file.' }, { status: 400 });
-  }
-
-  const audioFile = incomingForm.get('file');
-  if (!audioFile || typeof audioFile === 'string') {
-    return jsonResponse({ ok: false, message: 'Missing audio file field.' }, { status: 400 });
-  }
-
-  const forwardForm = new FormData();
-  forwardForm.append('file', audioFile);
-  forwardForm.append('model', env.OPENAI_AUDIO_MODEL?.trim() || 'gpt-transcribe');
-  forwardForm.append('language', 'en');
-
-  try {
-    const upstream = await fetch('https://api.openai.com/v1/audio/transcriptions', {
-      method: 'POST',
-      headers: { Authorization: `Bearer ${openaiKey}` },
-      body: forwardForm,
-      signal: AbortSignal.timeout(10000),
-    });
-
-    if (!upstream.ok) {
-      return jsonResponse(
-        {
-          ok: false,
-          fallback: 'web-speech',
-          message: 'Upstream speech service busy. Browser speech recognition remains active.',
-        },
-        { status: 503 },
-      );
-    }
-
-    const payload = (await upstream.json()) as { text?: string };
-    return jsonResponse({
-      ok: true,
-      text: typeof payload.text === 'string' ? payload.text.trim() : '',
-      model: env.OPENAI_AUDIO_MODEL?.trim() || 'gpt-transcribe',
-    });
-  } catch {
-    return jsonResponse(
-      {
-        ok: false,
-        fallback: 'web-speech',
-        message: 'Speech request timed out. Browser speech recognition remains active.',
-      },
-      { status: 503 },
-    );
-  }
-}
-
 export default {
   async fetch(request: Request, env: Env): Promise<Response> {
     const url = new URL(request.url);
@@ -376,12 +367,14 @@ export default {
     let response: Response;
 
     try {
-      if (url.pathname === '/api/health' && request.method === 'GET') {
+      if (isApi && request.method === 'POST' && !isAllowedPostOrigin(request, url)) {
+        response = jsonResponse({ ok: false, message: 'Cross-origin API requests are blocked.' }, { status: 403 });
+      } else if (url.pathname === '/api/health' && request.method === 'GET') {
         response = jsonResponse({
           ok: true,
-          service: 'scamsniff-worker',
+          service: 'scamsniffer-worker',
           env: env.APP_ENV ?? 'development',
-          domain: env.APP_DOMAIN ?? 'scamsniff.uncoalesced.com',
+          domain: env.APP_DOMAIN ?? 'scamsniffer.uncoalesced.com',
           providers: getProviderReadiness(env),
         });
       } else if (url.pathname === '/api/providers' && request.method === 'GET') {
@@ -396,7 +389,14 @@ export default {
       } else if (url.pathname === '/api/deepfake' && request.method === 'POST') {
         response = await handleDeepfake(request, env);
       } else if (url.pathname === '/api/transcribe' && request.method === 'POST') {
-        response = await handleTranscribe(request, env);
+        response = jsonResponse(
+          {
+            ok: false,
+            fallback: 'web-speech',
+            message: 'Browser Web Speech recognition is active.',
+          },
+          { status: 503 },
+        );
       } else if (isApi) {
         response = jsonResponse({ ok: false, message: 'Not found.' }, { status: 404 });
       } else if (env.ASSETS) {
@@ -405,7 +405,7 @@ export default {
         response = jsonResponse({ ok: false, message: 'Not found.' }, { status: 404 });
       }
     } catch (err) {
-      console.error('unhandled scamsniff worker error', err);
+      console.error('unhandled scamsniffer worker error', err);
       response = jsonResponse({ ok: false, message: 'Internal edge error.' }, { status: 500 });
     }
 

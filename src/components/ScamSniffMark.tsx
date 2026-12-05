@@ -9,7 +9,7 @@ export function ScamSniffMark({ size = 40, framed = true }: ScamSniffMarkProps) 
   return (
     <img
       src={src}
-      alt="scamsniff 18x18 mosaic exclamation mark"
+      alt="ScamSniffer 18x18 mosaic exclamation mark"
       width={size}
       height={size}
       className="block shrink-0 rounded-sm border border-border-dark"

@@ -50,7 +50,7 @@
 <circle cx="176.1" cy="217.2" r="3.8" fill="#EF2D56"/>
 <circle cx="163.9" cy="229.4" r="3.8" fill="#EF2D56"/>
 <circle cx="176.1" cy="229.4" r="3.8" fill="#EF2D56"/>
-<text x="324" y="152" font-family="'JetBrains Mono', 'IBM Plex Mono', ui-monospace, 'SFMono-Regular', Menlo, monospace" font-weight="600" font-size="62" fill="#FDFFFC" letter-spacing="-1">scamsniff</text>
-<text x="324" y="192" font-family="'JetBrains Mono', 'IBM Plex Mono', ui-monospace, 'SFMono-Regular', Menlo, monospace" font-weight="400" font-size="16" fill="#EF2D56" letter-spacing="1.2">SCAMSNIFF.UNCOALESCED.COM</text>
+<text x="324" y="152" font-family="'JetBrains Mono', 'IBM Plex Mono', ui-monospace, 'SFMono-Regular', Menlo, monospace" font-weight="600" font-size="62" fill="#FDFFFC" letter-spacing="-1">ScamSniffer</text>
+<text x="324" y="192" font-family="'JetBrains Mono', 'IBM Plex Mono', ui-monospace, 'SFMono-Regular', Menlo, monospace" font-weight="400" font-size="16" fill="#EF2D56" letter-spacing="1.2">SCAMSNIFFER.UNCOALESCED.COM</text>
 <text x="324" y="220" font-family="'JetBrains Mono', 'IBM Plex Mono', ui-monospace, 'SFMono-Regular', Menlo, monospace" font-weight="400" font-size="14" fill="#9A9B99" letter-spacing="0.6">REAL-TIME FRAUD DEFENSE ON EDGE</text>
 </svg>

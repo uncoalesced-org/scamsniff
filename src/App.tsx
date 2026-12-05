@@ -14,9 +14,11 @@ import { DeepfakeShield } from './components/DeepfakeShield';
 import { EmergencyChat } from './components/EmergencyChat';
 import { LegalDocsModal, type LegalTab } from './components/LegalDocsModal';
 import { LiveCallShield } from './components/LiveCallShield';
+import { NotFoundPage } from './components/NotFoundPage';
 import { QuickIdCheck } from './components/QuickIdCheck';
 import { ScamSniffMark } from './components/ScamSniffMark';
 import { ScreenShield } from './components/ScreenShield';
+import { SplashIntro } from './components/SplashIntro';
 import { VerdictPanel } from './components/VerdictPanel';
 import { analyzeWithEdge } from './lib/api';
 import { analyzeLocally, OFFICIAL_HELPLINES } from './lib/localDetector';
@@ -24,7 +26,20 @@ import type { AnalyzeResponse } from './lib/types';
 
 type ActiveTab = 'screen' | 'deepfake' | 'lookup' | 'call';
 
+const SPLASH_KEY = 'scamsniff_splash_seen_v1';
+
+function isHomeRoute(): boolean {
+  if (typeof window === 'undefined') return true;
+  const p = window.location.pathname;
+  return p === '/' || p === '/index.html';
+}
+
 export default function App() {
+  const [notFound, setNotFound] = useState(() => !isHomeRoute());
+  const [showSplash, setShowSplash] = useState(() => {
+    if (typeof window === 'undefined' || !window.sessionStorage) return false;
+    return !window.sessionStorage.getItem(SPLASH_KEY);
+  });
   const [tab, setTab] = useState<ActiveTab>('screen');
   const [largeText, setLargeText] = useState(false);
   const [emergencyOpen, setEmergencyOpen] = useState(false);
@@ -35,6 +50,17 @@ export default function App() {
 
   const abortRef = useRef<AbortController | null>(null);
 
+  const handleFinishSplash = useCallback(() => {
+    setShowSplash(false);
+    if (typeof window !== 'undefined' && window.sessionStorage) {
+      try {
+        window.sessionStorage.setItem(SPLASH_KEY, '1');
+      } catch {
+        // Ignore storage error.
+      }
+    }
+  }, []);
+
   const runAiCheck = useCallback(
     async (mode: 'live_call' | 'message', text: string, imageDataUrl?: string) => {
       if (abortRef.current) {
@@ -43,6 +69,9 @@ export default function App() {
       const controller = new AbortController();
       abortRef.current = controller;
       setAnalyzingAi(true);
+      if (imageDataUrl) {
+        setResult(null);
+      }
 
       const aiResult = await analyzeWithEdge(
         { mode, text, imageDataUrl },
@@ -115,8 +144,28 @@ export default function App() {
     return () => window.clearTimeout(timer);
   }, [callTranscript, runAiCheck, tab]);
 
+  if (notFound) {
+    return (
+      <NotFoundPage
+        onGoHome={() => {
+          window.history.pushState({}, '', '/');
+          setNotFound(false);
+        }}
+      />
+    );
+  }
+
+  const tabs: Array<{ id: ActiveTab; label: string; icon: typeof Monitor }> = [
+    { id: 'screen', label: '1. Screen & Photo', icon: Monitor },
+    { id: 'deepfake', label: '2. Deepfake Check', icon: ScanFace },
+    { id: 'lookup', label: '3. Number / UPI / Email', icon: Hash },
+    { id: 'call', label: '4. Live Call', icon: PhoneCall },
+  ];
+
   return (
     <div className="min-h-screen bg-graphite text-porcelain">
+      {showSplash && <SplashIntro onDone={handleFinishSplash} />}
+
       <div
         role="alert"
         className="border-b-2 border-watermelon bg-ground-dark px-4 py-3 sm:px-6"
@@ -140,11 +189,11 @@ export default function App() {
             <ScamSniffMark size={40} framed />
             <div>
               <div className="flex items-center gap-2">
-                <p className="ss-heading text-lg leading-none text-porcelain">scamsniff</p>
+                <h1 className="ss-heading text-lg leading-none text-porcelain">ScamSniffer</h1>
                 <span className="h-2 w-2 animate-pulse rounded-sm bg-palm-leaf" aria-hidden="true" />
               </div>
               <p className="mt-1 font-mono text-xs text-muted-dark">
-                Calm, Zero-Touch Fraud Shield for India
+                Project ArchAngel | Calm Fraud Shield for India
               </p>
             </div>
           </div>
@@ -181,13 +230,13 @@ export default function App() {
               Zero-Touch Screenshots
             </span>
             <span className="rounded-sm border border-sandy-brown-shade bg-ground-dark px-2.5 py-0.5 text-sandy-brown-tint">
-              Video Deepfake Scan
+              Video & Audio Deepfakes
             </span>
             <span className="rounded-sm border border-palm-leaf-shade bg-ground-dark px-2.5 py-0.5 text-palm-leaf-tint">
               Zero-Open Email Check
             </span>
             <span className="rounded-sm border border-border-dark bg-ground-dark px-2.5 py-0.5 text-moss">
-              UPI & TRAI India Shield
+              RBI & TRAI Safe-List
             </span>
           </div>
         </div>
@@ -195,101 +244,86 @@ export default function App() {
 
       <main className="mx-auto max-w-6xl px-4 py-6 sm:px-6">
         <div className="mb-5 flex flex-wrap gap-2">
-          <button
-            type="button"
-            onClick={() => setTab('screen')}
-            className={`inline-flex min-h-11 items-center gap-2 rounded-sm border px-4 py-2 font-mono text-xs font-semibold transition-colors ${
-              tab === 'screen'
-                ? 'border-watermelon bg-watermelon text-porcelain'
-                : 'border-border-dark bg-ground-dark text-muted-dark hover:border-porcelain hover:text-porcelain'
-            }`}
-          >
-            <Monitor className="h-4 w-4" />
-            <span>1. Screen & Photo</span>
-          </button>
-          <button
-            type="button"
-            onClick={() => setTab('deepfake')}
-            className={`inline-flex min-h-11 items-center gap-2 rounded-sm border px-4 py-2 font-mono text-xs font-semibold transition-colors ${
-              tab === 'deepfake'
-                ? 'border-watermelon bg-watermelon text-porcelain'
-                : 'border-border-dark bg-ground-dark text-muted-dark hover:border-porcelain hover:text-porcelain'
-            }`}
-          >
-            <ScanFace className="h-4 w-4" />
-            <span>2. Deepfake Check</span>
-          </button>
-          <button
-            type="button"
-            onClick={() => setTab('lookup')}
-            className={`inline-flex min-h-11 items-center gap-2 rounded-sm border px-4 py-2 font-mono text-xs font-semibold transition-colors ${
-              tab === 'lookup'
-                ? 'border-watermelon bg-watermelon text-porcelain'
-                : 'border-border-dark bg-ground-dark text-muted-dark hover:border-porcelain hover:text-porcelain'
-            }`}
-          >
-            <Hash className="h-4 w-4" />
-            <span>3. Number / UPI / Email</span>
-          </button>
-          <button
-            type="button"
-            onClick={() => setTab('call')}
-            className={`inline-flex min-h-11 items-center gap-2 rounded-sm border px-4 py-2 font-mono text-xs font-semibold transition-colors ${
-              tab === 'call'
-                ? 'border-watermelon bg-watermelon text-porcelain'
-                : 'border-border-dark bg-ground-dark text-muted-dark hover:border-porcelain hover:text-porcelain'
-            }`}
-          >
-            <PhoneCall className="h-4 w-4" />
-            <span>4. Live Call</span>
-          </button>
+          {tabs.map(({ id, label, icon: Icon }) => {
+            const active = tab === id;
+            return (
+              <button
+                key={id}
+                type="button"
+                onClick={() => setTab(id)}
+                className={`relative inline-flex min-h-11 items-center gap-2 overflow-hidden rounded-sm border px-4 py-2 font-mono text-xs font-semibold transition-colors duration-200 ${
+                  active
+                    ? 'border-watermelon text-porcelain'
+                    : 'border-border-dark bg-ground-dark text-muted-dark hover:border-porcelain hover:text-porcelain'
+                }`}
+              >
+                <span
+                  aria-hidden="true"
+                  className={`absolute inset-0 origin-bottom bg-watermelon transition-transform duration-200 ease-out ${
+                    active ? 'scale-y-100' : 'scale-y-0'
+                  }`}
+                />
+                <Icon className="relative z-10 h-4 w-4" />
+                <span className="relative z-10">{label}</span>
+              </button>
+            );
+          })}
         </div>
 
-        {tab === 'deepfake' ? (
-          <DeepfakeShield largeText={largeText} />
-        ) : tab === 'lookup' ? (
-          <div className="mx-auto max-w-3xl">
-            <QuickIdCheck largeText={largeText} />
-          </div>
-        ) : (
-          <div className="grid gap-6 lg:grid-cols-12">
-            <div className="lg:col-span-6">
-              {tab === 'screen' ? (
-                <ScreenShield
-                  largeText={largeText}
-                  analyzingAi={analyzingAi}
-                  currentRisk={result?.riskLevel ?? null}
-                  currentHeadline={result?.headline ?? 'Ready to inspect your screen safely'}
-                  onInspectImage={handleInspectImage}
-                  onInspectText={handleInspectText}
-                />
-              ) : (
-                <LiveCallShield
-                  largeText={largeText}
-                  transcript={callTranscript}
-                  onTranscriptChange={handleCallTranscriptChange}
-                  onClear={() => {
-                    setCallTranscript('');
-                    setResult(null);
-                  }}
-                />
-              )}
+        <div key={tab} className="ss-fade-up">
+          {tab === 'deepfake' ? (
+            <DeepfakeShield largeText={largeText} />
+          ) : tab === 'lookup' ? (
+            <div className="mx-auto max-w-3xl">
+              <QuickIdCheck largeText={largeText} />
             </div>
+          ) : (
+            <div className="grid gap-6 lg:grid-cols-12">
+              <div className="lg:col-span-6">
+                {tab === 'screen' ? (
+                  <ScreenShield
+                    largeText={largeText}
+                    analyzingAi={analyzingAi}
+                    currentRisk={result?.riskLevel ?? null}
+                    currentHeadline={result?.headline ?? 'Ready to inspect your screen safely'}
+                    onInspectImage={handleInspectImage}
+                    onInspectText={handleInspectText}
+                  />
+                ) : (
+                  <LiveCallShield
+                    largeText={largeText}
+                    transcript={callTranscript}
+                    onTranscriptChange={handleCallTranscriptChange}
+                    onClear={() => {
+                      setCallTranscript('');
+                      setResult(null);
+                    }}
+                  />
+                )}
+              </div>
 
-            <div className="lg:col-span-6">
-              <VerdictPanel result={result} analyzingAi={analyzingAi} largeText={largeText} />
+              <div className="lg:col-span-6">
+                <VerdictPanel result={result} analyzingAi={analyzingAi} largeText={largeText} />
+              </div>
             </div>
-          </div>
-        )}
+          )}
+        </div>
       </main>
 
       <footer className="mt-8 border-t border-border-dark bg-ground-dark">
         <div className="mx-auto flex max-w-6xl flex-wrap items-center justify-between gap-3 px-4 py-4 font-mono text-xs text-muted-dark sm:px-6">
           <div className="flex items-center gap-2">
             <Shield className="h-3.5 w-3.5 text-palm-leaf" />
-            <span>Engineered by uncoalesced | All Rights Reserved | India Helpline: 1930 / Police: 112</span>
+            <span>Engineered by uncoalesced | All Rights Reserved | Helpline: 1930 / Police: 112</span>
           </div>
           <div className="flex flex-wrap items-center gap-4">
+            <button
+              type="button"
+              onClick={() => setLegalTab('license')}
+              className="underline hover:text-porcelain"
+            >
+              License
+            </button>
             <button
               type="button"
               onClick={() => setLegalTab('privacy')}
@@ -311,6 +345,14 @@ export default function App() {
             >
               Terms & Liability
             </button>
+            <a
+              href="https://uncoalesced.com/contact"
+              target="_blank"
+              rel="noopener noreferrer"
+              className="text-porcelain underline hover:text-watermelon-tint"
+            >
+              Contact Us
+            </a>
           </div>
         </div>
       </footer>

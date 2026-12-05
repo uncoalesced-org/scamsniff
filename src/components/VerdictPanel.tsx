@@ -14,6 +14,7 @@ import {
 import { speakPlainText } from '../hooks/useLiveSpeech';
 import type { AnalyzeResponse, RiskLevel } from '../lib/types';
 import { StatusPill } from './StatusPill';
+import { VerdictSkeleton } from './VerdictSkeleton';
 
 interface VerdictPanelProps {
   result: AnalyzeResponse | null;
@@ -54,6 +55,9 @@ export function VerdictPanel({ result, analyzingAi, largeText }: VerdictPanelPro
   const [copiedFamily, setCopiedFamily] = useState(false);
 
   if (!result) {
+    if (analyzingAi) {
+      return <VerdictSkeleton />;
+    }
     return (
       <section
         aria-label="Verdict standby"
@@ -76,7 +80,7 @@ export function VerdictPanel({ result, analyzingAi, largeText }: VerdictPanelPro
   }
 
   const style = RISK_STYLE[result.riskLevel];
-  const familyAlertText = `ScamSniff Alert (${style.badge}): ${result.headline}. ${result.plainSummary} Please call me right now before I do anything.`;
+  const familyAlertText = `ScamSniffer Alert (${style.badge}): ${result.headline}. ${result.plainSummary} Please call me right now before I do anything.`;
   const whatsappUrl = `https://wa.me/?text=${encodeURIComponent(familyAlertText)}`;
 
   const handleCopyFamily = async () => {

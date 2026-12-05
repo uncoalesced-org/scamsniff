@@ -44,4 +44,12 @@ describe('India identifier on-device intelligence', () => {
     expect(res.inputType).toBe('email');
     expect(res.riskLevel).toBe('safe');
   });
+
+  it('recognizes verified RBI and India official helpline numbers as safe', () => {
+    for (const num of ['14448', '14440', '9999041935', '+91 99990 41935', '1930', '18001201740']) {
+      const res = inspectIndiaIdentifier(num);
+      expect(res.inputType).toBe('phone');
+      expect(res.riskLevel).toBe('safe');
+    }
+  });
 });
