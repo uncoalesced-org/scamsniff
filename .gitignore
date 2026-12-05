@@ -2,6 +2,13 @@
 GEMINI.md
 AGENTS.md
 CLAUDE.md
+.cursorrules
+.windsurfrules
+.claude/
+.agent/
+.agents/
+*.handoff.md
+HANDOFF_*.md
 
 # Secrets and local provider keys
 .env
@@ -34,3 +41,6 @@ __pycache__/
 # OS noise
 .DS_Store
 Thumbs.db
+
+# Demo video renders (kept out of repo footprint)
+brag-output/

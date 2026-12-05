@@ -1,3 +1,8 @@
-# Cloudflare Worker local secrets for `wrangler dev` (copy to .dev.vars; never commit)
-OPENAI_API_KEY=
-NVIDIA_API_KEY=
+# ScamSniffer local wrangler dev secrets (copy to .dev.vars, never commit)
+NVIDIA_API_KEY=""
+NVIDIA_BASE_URL="https://integrate.api.nvidia.com/v1"
+NVIDIA_ULTRA_MODEL="nvidia/nemotron-3-ultra-550b-a55b"
+NVIDIA_TEXT_MODEL="nvidia/nemotron-3.5-super-vl-120b-a12b"
+NVIDIA_FALLBACK_MODEL="mistralai/mistral-large-4-1t-a52b"
+NVIDIA_FAST_MODEL="nvidia/nemotron-3.5-lightning-30b-a3b"
+NVIDIA_VISION_MODEL="nvidia/nemotron-3.5-super-vl-120b-a12b"
