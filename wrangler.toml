@@ -2,6 +2,7 @@ name = "scamsniff"
 main = "worker/index.ts"
 compatibility_date = "2026-12-01"
 workers_dev = true
+routes = [{ pattern = "scamsniffer.uncoalesced.com", custom_domain = true }]
 
 # Serve built static files from Cloudflare Edge for free (unlimited requests,
 # 0 Worker invocations). Invoke the Worker script strictly for /api/*.
@@ -10,9 +11,6 @@ directory = "./dist"
 binding = "ASSETS"
 not_found_handling = "single-page-application"
 run_worker_first = ["/api/*"]
-
-# Custom domain routing for uncoalesced.com (attach or manage in Cloudflare DNS/Workers):
-routes = [{ pattern = "scamsniffer.uncoalesced.com", custom_domain = true }]
 
 [vars]
 APP_ENV = "production"
