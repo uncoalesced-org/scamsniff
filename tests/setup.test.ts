@@ -54,4 +54,19 @@ describe('ScamSniffer baseline scaffold', () => {
     const pkg = JSON.parse(fs.readFileSync(path.resolve(process.cwd(), 'package.json'), 'utf8'));
     expect(pkg.license).toBe('UNLICENSED');
   });
+
+  it('ships complete SEO and AI-agent discovery files in public/', () => {
+    const required = [
+      'public/robots.txt',
+      'public/sitemap.xml',
+      'public/llms.txt',
+      'public/llm.txt',
+      'public/humans.txt',
+      'public/.well-known/security.txt',
+    ];
+    for (const rel of required) {
+      const content = fs.readFileSync(path.resolve(process.cwd(), rel), 'utf8');
+      expect(content).toContain('scamsniffer.uncoalesced.com');
+    }
+  });
 });
