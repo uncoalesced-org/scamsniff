@@ -214,13 +214,30 @@ describe('ScamSniffer Worker API routes & security controls', () => {
     expect(data.error).toBe('all_providers_unavailable');
   });
 
-  it('returns 503 with web-speech fallback on /api/transcribe', async () => {
+  it('returns 404 on removed /api/transcribe route', async () => {
     const req = new Request('https://scamsniff.uncoalesced.com/api/transcribe', {
       method: 'POST',
     });
     const res = await worker.fetch(req, {});
+    expect(res.status).toBe(404);
+  });
+
+  it('short-circuits immediately on NVIDIA NIM 401 without retrying fallback models', async () => {
+    const modelsTried: string[] = [];
+    globalThis.fetch = vi.fn(async (_input, init) => {
+      const body = JSON.parse(String(init?.body ?? '{}')) as { model?: string };
+      modelsTried.push(body.model ?? '');
+      return new Response('unauthorized', { status: 401 });
+    }) as typeof fetch;
+
+    const req = new Request('https://scamsniff.uncoalesced.com/api/analyze', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ mode: 'message', text: 'Send OTP immediately.' }),
+    });
+
+    const res = await worker.fetch(req, { NVIDIA_API_KEY: 'nvapi-bad-key' });
     expect(res.status).toBe(503);
-    const data = await res.json();
-    expect(data.fallback).toBe('web-speech');
+    expect(modelsTried).toHaveLength(1);
   });
 });

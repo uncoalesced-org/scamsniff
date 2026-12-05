@@ -1,38 +1,3 @@
 # ScamSniffer (Project ArchAngel)
 
-> Zero-touch, real-time AI fraud shield for India, built by uncoalesced for PromptWars Bengaluru (Stage 02: The Hook).
-
-- Canonical URL: https://scamsniffer.uncoalesced.com/
-- Repository: https://github.com/uncoalesced-org/scamsniffer
-- Contact: https://uncoalesced.com/contact
-- License: Proprietary - All Rights Reserved (Engineered by uncoalesced; read-only hackathon evaluation access)
-
-## Core Capabilities
-
-1. Zero-Touch Screen & Photo Shield
-   - Permanent top warning: "If you think that a message or email is malicious, DO NOT COPY IT."
-   - Inspects gallery screenshots, rear-camera photos, shared screens (compact 240x92 Document Picture-in-Picture trigger), and 5 silent visual demo screens without forcing users to tap or copy phishing links.
-   - Outputs SAFE / CAUTION / SCAM ALERT verdicts, India Cyber Crime guidance ("What you should do to protect yourself"), Read Aloud audio, and 1-tap WhatsApp family alert.
-
-2. Deepfake & Voice-Clone Shield (/api/deepfake + On-Device Web Audio)
-   - Accepts 1 to 3 call screenshots, direct clipboard image paste (Ctrl+V without saving to disk), or short video clips (3 keyframes extracted locally via canvas).
-   - Evaluates voice notes locally via Web Audio API (20 ms silence-floor flatness and dynamic range analysis).
-   - Provides 5-second live human liveness checks and a Google DeepMind SynthID provenance reference.
-
-3. On-Device India Identifier & Zero-Open Email Inspector
-   - Safe-lists verified RBI and India helpline numbers (14448, 14440, 9999041935, 1930, 112, 100, 1915, 1947, 1909, 18001201740, SBI/HDFC/ICICI toll-free numbers).
-   - Parses TRAI DLT SMS headers (XX-YYYYYY-S/T/G/P), TRAI 1600xx banking numbers, foreign scam codes, UPI PIN-to-receive traps, and spoofed bank Gmail/Yahoo accounts locally in 0 ms.
-   - Inspects raw .eml headers and hidden 1x1 remote IP-tracking pixels completely in browser RAM without loading images or forwarding confidential email.
-
-4. Live Call Shield
-   - Browser Web Speech (en-IN) speakerphone listener paired with deterministic 6-tactic Hook detection and streaming call demos.
-
-5. ArchAngel Full-Screen Recovery Protector (/api/emergency)
-   - Powered 100% by NVIDIA NIM (nvidia/nemotron-3-ultra-550b-a55b for text, nvidia/nemotron-3.5-super-vl-120b-a12b for vision).
-   - Supports up to 4 images and 4 PDF/text documents (50 MB upload cap), local sessionStorage tab memory, rotating status indicators, and direct Police (112) / Cyber Crime (1930) / cybercrime.gov.in fallback.
-
-## Technical & Security Notes
-
-- Cloudflare Free Edge: static SPA served from dist/ at 0 Worker invocations; Worker restricted strictly to /api/*.
-- Edge hardening: 413 bounded JSON body limits (6 MB / 10 MB), 403 same-origin POST enforcement, 429 per-IP sliding-window rate limiting, zero cookies, zero tracking, zero database storage.
-- Verification: 9 Vitest suites (40 tests), design gate (check-design.mjs), TypeScript strict check, Vite build, and wrangler deploy --dry-run.
+Canonical AI agent discovery manifest: https://scamsniffer.uncoalesced.com/llms.txt

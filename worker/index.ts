@@ -52,6 +52,18 @@ const MAX_IMAGE_CHARS = 2_800_000;
 const MAX_ANALYZE_BYTES = 6_000_000;
 const MAX_EMERGENCY_BYTES = 10_000_000;
 const DATA_URL_IMAGE_RX = /^data:image\/(?:png|jpeg|jpg|webp);base64,[A-Za-z0-9+/=]+$/;
+const TEXT_ENCODER = new TextEncoder();
+
+function isValidImageDataUrl(value: unknown): value is string {
+  return typeof value === 'string' && value.length <= MAX_IMAGE_CHARS && DATA_URL_IMAGE_RX.test(value);
+}
+
+function rateLimitedResponse(retryAfterSeconds: number, message: string): Response {
+  return jsonResponse(
+    { ok: false, rateLimited: true, retryAfterSeconds, message },
+    { status: 429 },
+  );
+}
 
 function jsonResponse(body: unknown, init: ResponseInit = {}): Response {
   const headers = new Headers(init.headers);
@@ -116,7 +128,13 @@ async function readBoundedJson(
     };
   }
 
-  if (new TextEncoder().encode(rawText).byteLength > maxBytes) {
+  if (rawText.length > maxBytes) {
+    return {
+      ok: false,
+      response: jsonResponse({ ok: false, message: 'Request payload too large.' }, { status: 413 }),
+    };
+  }
+  if (rawText.length * 3 > maxBytes && TEXT_ENCODER.encode(rawText).byteLength > maxBytes) {
     return {
       ok: false,
       response: jsonResponse({ ok: false, message: 'Request payload too large.' }, { status: 413 }),
@@ -149,9 +167,9 @@ function getProviderReadiness(env: Env) {
 async function handleAnalyze(request: Request, env: Env): Promise<Response> {
   const limit = checkEdgeRateLimit(`analyze:${getClientIp(request)}`, Date.now(), 20);
   if (!limit.allowed) {
-    return jsonResponse(
-      { ok: false, rateLimited: true, retryAfterSeconds: limit.retryAfterSeconds, message: 'Too many scan requests right now. Please wait a few seconds.' },
-      { status: 429 },
+    return rateLimitedResponse(
+      limit.retryAfterSeconds,
+      'Too many scan requests right now. Please wait a few seconds.',
     );
   }
 
@@ -180,13 +198,11 @@ async function handleAnalyze(request: Request, env: Env): Promise<Response> {
       { status: 400 },
     );
   }
-  if (imageDataUrl) {
-    if (imageDataUrl.length > MAX_IMAGE_CHARS || !DATA_URL_IMAGE_RX.test(imageDataUrl)) {
-      return jsonResponse(
-        { ok: false, message: 'Screenshot must be a PNG, JPEG, or WebP image under 2 MB.' },
-        { status: 400 },
-      );
-    }
+  if (imageDataUrl !== undefined && !isValidImageDataUrl(imageDataUrl)) {
+    return jsonResponse(
+      { ok: false, message: 'Screenshot must be a PNG, JPEG, or WebP image under 2 MB.' },
+      { status: 400 },
+    );
   }
 
   const payload: AnalyzeRequest = { mode, text, imageDataUrl };
@@ -208,14 +224,9 @@ async function handleAnalyze(request: Request, env: Env): Promise<Response> {
 async function handleEmergency(request: Request, env: Env): Promise<Response> {
   const limit = checkEdgeRateLimit(`emergency:${getClientIp(request)}`, Date.now(), 10);
   if (!limit.allowed) {
-    return jsonResponse(
-      {
-        ok: false,
-        rateLimited: true,
-        retryAfterSeconds: limit.retryAfterSeconds,
-        message: `Too many requests right now. Please wait ${limit.retryAfterSeconds}s and try again, or call 112 / 1930 immediately if urgent.`,
-      },
-      { status: 429 },
+    return rateLimitedResponse(
+      limit.retryAfterSeconds,
+      `Too many requests right now. Please wait ${limit.retryAfterSeconds}s and try again, or call 112 / 1930 immediately if urgent.`,
     );
   }
 
@@ -260,7 +271,7 @@ async function handleEmergency(request: Request, env: Env): Promise<Response> {
   }
   const validImages: string[] = [];
   for (const item of rawImages) {
-    if (typeof item !== 'string' || item.length > MAX_IMAGE_CHARS || !DATA_URL_IMAGE_RX.test(item)) {
+    if (!isValidImageDataUrl(item)) {
       return jsonResponse({ ok: false, message: 'Invalid attached image format or size.' }, { status: 400 });
     }
     validImages.push(item);
@@ -314,9 +325,9 @@ async function handleEmergency(request: Request, env: Env): Promise<Response> {
 async function handleDeepfake(request: Request, env: Env): Promise<Response> {
   const limit = checkEdgeRateLimit(`deepfake:${getClientIp(request)}`, Date.now(), 20);
   if (!limit.allowed) {
-    return jsonResponse(
-      { ok: false, rateLimited: true, retryAfterSeconds: limit.retryAfterSeconds, message: 'Too many requests right now. Please wait a few seconds.' },
-      { status: 429 },
+    return rateLimitedResponse(
+      limit.retryAfterSeconds,
+      'Too many requests right now. Please wait a few seconds.',
     );
   }
 
@@ -336,7 +347,7 @@ async function handleDeepfake(request: Request, env: Env): Promise<Response> {
 
   const frames: string[] = [];
   for (const f of rawFrames) {
-    if (typeof f !== 'string' || f.length > MAX_IMAGE_CHARS || !DATA_URL_IMAGE_RX.test(f)) {
+    if (!isValidImageDataUrl(f)) {
       return jsonResponse({ ok: false, message: 'Frames must be PNG, JPEG, or WebP images under 2 MB.' }, { status: 400 });
     }
     frames.push(f);
@@ -388,15 +399,6 @@ export default {
         response = await handleEmergency(request, env);
       } else if (url.pathname === '/api/deepfake' && request.method === 'POST') {
         response = await handleDeepfake(request, env);
-      } else if (url.pathname === '/api/transcribe' && request.method === 'POST') {
-        response = jsonResponse(
-          {
-            ok: false,
-            fallback: 'web-speech',
-            message: 'Browser Web Speech recognition is active.',
-          },
-          { status: 503 },
-        );
       } else if (isApi) {
         response = jsonResponse({ ok: false, message: 'Not found.' }, { status: 404 });
       } else if (env.ASSETS) {

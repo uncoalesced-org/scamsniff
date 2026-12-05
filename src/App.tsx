@@ -1,5 +1,5 @@
 // Engineered by uncoalesced
-import { useCallback, useEffect, useRef, useState } from 'react';
+import { lazy, Suspense, useCallback, useEffect, useRef, useState } from 'react';
 import {
   AlertOctagon,
   Eye,
@@ -10,16 +10,30 @@ import {
   Shield,
   ShieldAlert,
 } from 'lucide-react';
-import { DeepfakeShield } from './components/DeepfakeShield';
-import { EmergencyChat } from './components/EmergencyChat';
-import { LegalDocsModal, type LegalTab } from './components/LegalDocsModal';
-import { LiveCallShield } from './components/LiveCallShield';
-import { NotFoundPage } from './components/NotFoundPage';
-import { QuickIdCheck } from './components/QuickIdCheck';
+import type { LegalTab } from './components/LegalDocsModal';
 import { ScamSniffMark } from './components/ScamSniffMark';
 import { ScreenShield } from './components/ScreenShield';
 import { SplashIntro } from './components/SplashIntro';
 import { VerdictPanel } from './components/VerdictPanel';
+
+const DeepfakeShield = lazy(() =>
+  import('./components/DeepfakeShield').then((m) => ({ default: m.DeepfakeShield })),
+);
+const EmergencyChat = lazy(() =>
+  import('./components/EmergencyChat').then((m) => ({ default: m.EmergencyChat })),
+);
+const LegalDocsModal = lazy(() =>
+  import('./components/LegalDocsModal').then((m) => ({ default: m.LegalDocsModal })),
+);
+const LiveCallShield = lazy(() =>
+  import('./components/LiveCallShield').then((m) => ({ default: m.LiveCallShield })),
+);
+const NotFoundPage = lazy(() =>
+  import('./components/NotFoundPage').then((m) => ({ default: m.NotFoundPage })),
+);
+const QuickIdCheck = lazy(() =>
+  import('./components/QuickIdCheck').then((m) => ({ default: m.QuickIdCheck })),
+);
 import { analyzeWithEdge } from './lib/api';
 import { analyzeLocally, OFFICIAL_HELPLINES } from './lib/localDetector';
 import type { AnalyzeResponse } from './lib/types';
@@ -27,6 +41,13 @@ import type { AnalyzeResponse } from './lib/types';
 type ActiveTab = 'screen' | 'deepfake' | 'lookup' | 'call';
 
 const SPLASH_KEY = 'scamsniff_splash_seen_v1';
+
+const TABS: Array<{ id: ActiveTab; label: string; icon: typeof Monitor }> = [
+  { id: 'screen', label: '1. Screen & Photo', icon: Monitor },
+  { id: 'deepfake', label: '2. Deepfake Check', icon: ScanFace },
+  { id: 'lookup', label: '3. Number / UPI / Email', icon: Hash },
+  { id: 'call', label: '4. Live Call', icon: PhoneCall },
+];
 
 function isHomeRoute(): boolean {
   if (typeof window === 'undefined') return true;
@@ -43,6 +64,7 @@ export default function App() {
   const [tab, setTab] = useState<ActiveTab>('screen');
   const [largeText, setLargeText] = useState(false);
   const [emergencyOpen, setEmergencyOpen] = useState(false);
+  const [emergencyMounted, setEmergencyMounted] = useState(false);
   const [legalTab, setLegalTab] = useState<LegalTab | null>(null);
   const [callTranscript, setCallTranscript] = useState('');
   const [result, setResult] = useState<AnalyzeResponse | null>(null);
@@ -136,6 +158,13 @@ export default function App() {
     setResult(analyzeLocally(nextText, 'live_call'));
   }, []);
 
+  const openEmergency = useCallback(() => {
+    setEmergencyMounted(true);
+    setEmergencyOpen(true);
+  }, []);
+
+  useEffect(() => () => abortRef.current?.abort(), []);
+
   useEffect(() => {
     if (tab !== 'call' || !callTranscript.trim()) return;
     const timer = window.setTimeout(() => {
@@ -146,21 +175,16 @@ export default function App() {
 
   if (notFound) {
     return (
-      <NotFoundPage
-        onGoHome={() => {
-          window.history.pushState({}, '', '/');
-          setNotFound(false);
-        }}
-      />
+      <Suspense fallback={null}>
+        <NotFoundPage
+          onGoHome={() => {
+            window.history.pushState({}, '', '/');
+            setNotFound(false);
+          }}
+        />
+      </Suspense>
     );
   }
-
-  const tabs: Array<{ id: ActiveTab; label: string; icon: typeof Monitor }> = [
-    { id: 'screen', label: '1. Screen & Photo', icon: Monitor },
-    { id: 'deepfake', label: '2. Deepfake Check', icon: ScanFace },
-    { id: 'lookup', label: '3. Number / UPI / Email', icon: Hash },
-    { id: 'call', label: '4. Live Call', icon: PhoneCall },
-  ];
 
   return (
     <div className="min-h-screen bg-graphite text-porcelain">
@@ -201,7 +225,7 @@ export default function App() {
           <div className="flex flex-wrap items-center gap-2">
             <button
               type="button"
-              onClick={() => setEmergencyOpen(true)}
+              onClick={openEmergency}
               className="inline-flex min-h-10 items-center gap-1.5 rounded-sm border border-watermelon-shade bg-watermelon px-3.5 py-1.5 font-mono text-xs font-semibold text-porcelain transition-colors hover:bg-watermelon-shade"
             >
               <ShieldAlert className="h-4 w-4" />
@@ -244,7 +268,7 @@ export default function App() {
 
       <main className="mx-auto max-w-6xl px-4 py-6 sm:px-6">
         <div className="mb-5 flex flex-wrap gap-2">
-          {tabs.map(({ id, label, icon: Icon }) => {
+          {TABS.map(({ id, label, icon: Icon }) => {
             const active = tab === id;
             return (
               <button
@@ -272,10 +296,14 @@ export default function App() {
 
         <div key={tab} className="ss-fade-up">
           {tab === 'deepfake' ? (
-            <DeepfakeShield largeText={largeText} />
+            <Suspense fallback={<div className="rounded-sm border border-border-dark bg-ground-dark p-5 font-mono text-xs text-muted-dark">Loading Deepfake Check...</div>}>
+              <DeepfakeShield largeText={largeText} />
+            </Suspense>
           ) : tab === 'lookup' ? (
             <div className="mx-auto max-w-3xl">
-              <QuickIdCheck largeText={largeText} />
+              <Suspense fallback={<div className="rounded-sm border border-border-dark bg-ground-dark p-5 font-mono text-xs text-muted-dark">Loading Identifier Lookup...</div>}>
+                <QuickIdCheck largeText={largeText} />
+              </Suspense>
             </div>
           ) : (
             <div className="grid gap-6 lg:grid-cols-12">
@@ -290,15 +318,17 @@ export default function App() {
                     onInspectText={handleInspectText}
                   />
                 ) : (
-                  <LiveCallShield
-                    largeText={largeText}
-                    transcript={callTranscript}
-                    onTranscriptChange={handleCallTranscriptChange}
-                    onClear={() => {
-                      setCallTranscript('');
-                      setResult(null);
-                    }}
-                  />
+                  <Suspense fallback={<div className="rounded-sm border border-border-dark bg-ground-dark p-5 font-mono text-xs text-muted-dark">Loading Live Call Shield...</div>}>
+                    <LiveCallShield
+                      largeText={largeText}
+                      transcript={callTranscript}
+                      onTranscriptChange={handleCallTranscriptChange}
+                      onClear={() => {
+                        setCallTranscript('');
+                        setResult(null);
+                      }}
+                    />
+                  </Suspense>
                 )}
               </div>
 
@@ -357,17 +387,25 @@ export default function App() {
         </div>
       </footer>
 
-      <EmergencyChat
-        open={emergencyOpen}
-        largeText={largeText}
-        onClose={() => setEmergencyOpen(false)}
-      />
+      {emergencyMounted && (
+        <Suspense fallback={null}>
+          <EmergencyChat
+            open={emergencyOpen}
+            largeText={largeText}
+            onClose={() => setEmergencyOpen(false)}
+          />
+        </Suspense>
+      )}
 
-      <LegalDocsModal
-        openTab={legalTab}
-        onSelectTab={setLegalTab}
-        onClose={() => setLegalTab(null)}
-      />
+      {legalTab !== null && (
+        <Suspense fallback={null}>
+          <LegalDocsModal
+            openTab={legalTab}
+            onSelectTab={setLegalTab}
+            onClose={() => setLegalTab(null)}
+          />
+        </Suspense>
+      )}
     </div>
   );
 }

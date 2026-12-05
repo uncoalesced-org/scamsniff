@@ -2,7 +2,7 @@
 const DEFAULT_MAX_REQUESTS = 10;
 const WINDOW_MS = 60_000;
 
-// Ephemeral per-isolate sliding window map. Never logged or persisted.
+// Stateless Free-plan per-isolate sliding window map. Never logged or persisted.
 const buckets = new Map<string, number[]>();
 
 export interface EdgeRateLimitResult {
@@ -30,7 +30,7 @@ export function checkEdgeRateLimit(
   recent.push(now);
   buckets.set(key, recent);
 
-  if (buckets.size > 2000) {
+  if (buckets.size > 500) {
     for (const [k, stamps] of buckets.entries()) {
       const fresh = stamps.filter((t) => now - t < WINDOW_MS);
       if (fresh.length === 0) {

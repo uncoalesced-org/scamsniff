@@ -1,5 +1,5 @@
 // Engineered by uncoalesced
-// Probe configured OpenAI (gpt-6-luna + transcription models) and NVIDIA NIM endpoints.
+// Probe configured NVIDIA NIM endpoint.
 // Reads .env in repo root without modifying or printing secrets.
 
 import fs from 'node:fs';
@@ -31,46 +31,6 @@ async function timedFetch(url, options) {
   return { res, ms };
 }
 
-async function probeOpenAI() {
-  const apiKey = process.env.OPENAI_API_KEY?.trim();
-  const textModel = process.env.OPENAI_TEXT_MODEL?.trim() || 'gpt-6-luna';
-  const audioModel = process.env.OPENAI_AUDIO_MODEL?.trim() || 'gpt-transcribe';
-
-  if (!apiKey) {
-    console.log('[openai] SKIPPED: OPENAI_API_KEY is not set in .env or environment.');
-    return;
-  }
-
-  const headers = { Authorization: `Bearer ${apiKey}` };
-  try {
-    const { res, ms } = await timedFetch('https://api.openai.com/v1/models', { headers });
-    if (!res.ok) {
-      console.log(`[openai] ERROR listing models: HTTP ${res.status} (${ms} ms)`);
-      return;
-    }
-    const payload = await res.json();
-    const ids = new Set((payload.data || []).map((m) => m.id));
-    console.log(`[openai] models OK (${ids.size} models, ${ms} ms)`);
-    console.log(`[openai] ${textModel}: ${ids.has(textModel) ? 'AVAILABLE' : 'NOT FOUND in /v1/models'}`);
-    console.log(`[openai] ${audioModel}: ${ids.has(audioModel) ? 'AVAILABLE' : 'NOT FOUND in /v1/models'}`);
-
-    if (ids.has(textModel)) {
-      const chatRes = await timedFetch('https://api.openai.com/v1/chat/completions', {
-        method: 'POST',
-        headers: { ...headers, 'Content-Type': 'application/json' },
-        body: JSON.stringify({
-          model: textModel,
-          messages: [{ role: 'user', content: 'Reply with OK.' }],
-          max_completion_tokens: 16,
-        }),
-      });
-      console.log(`[openai] ${textModel} completion check: HTTP ${chatRes.res.status} (${chatRes.ms} ms)`);
-    }
-  } catch (err) {
-    console.log(`[openai] FAILED: ${err instanceof Error ? err.message : String(err)}`);
-  }
-}
-
 async function probeNvidiaNim() {
   const apiKey = process.env.NVIDIA_API_KEY?.trim();
   const baseUrl = (process.env.NVIDIA_BASE_URL?.trim() || 'https://integrate.api.nvidia.com/v1').replace(/\/$/, '');
@@ -99,5 +59,4 @@ async function probeNvidiaNim() {
 }
 
 loadLocalEnv(path.join(process.cwd(), '.env'));
-await probeOpenAI();
 await probeNvidiaNim();

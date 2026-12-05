@@ -89,6 +89,11 @@ const ALLOWED_RECOVERY_HOSTS = new Set([
   'rbi.org.in',
 ]);
 
+const ALLOWED_RECOVERY_HOST_LIST = Array.from(ALLOWED_RECOVERY_HOSTS);
+const NIM_TOTAL_DEADLINE_MS = 16_000;
+const NIM_MIN_ATTEMPT_MS = 1_500;
+const NIM_FALLBACK_TIMEOUT_MS = 6_000;
+
 function cleanPlainText(value: unknown, fallback: string, maxLen = 360): string {
   if (typeof value !== 'string') return fallback;
   const cleaned = value
@@ -251,12 +256,15 @@ function buildNimTargets(env: WorkerProviderEnv, mode: 'analyze_text' | 'vision'
   return targets;
 }
 
+type NimCallResult = { ok: true; content: string } | { ok: false; fatal: boolean };
+
 async function callNimChat(
   target: ProviderTarget,
   messages: Array<{ role: string; content: unknown }>,
   maxTokens: number,
   temperature: number,
-): Promise<string | null> {
+  timeoutMs: number,
+): Promise<NimCallResult> {
   const body: Record<string, unknown> = {
     model: target.model,
     messages,
@@ -267,21 +275,65 @@ async function callNimChat(
     body.chat_template_kwargs = { enable_thinking: false };
   }
 
-  const res = await fetch(target.endpoint, {
-    method: 'POST',
-    headers: {
-      Authorization: `Bearer ${target.apiKey}`,
-      'Content-Type': 'application/json',
-    },
-    body: JSON.stringify(body),
-    signal: AbortSignal.timeout(14000),
-  });
-  if (!res.ok) return null;
+  try {
+    const res = await fetch(target.endpoint, {
+      method: 'POST',
+      headers: {
+        Authorization: `Bearer ${target.apiKey}`,
+        'Content-Type': 'application/json',
+      },
+      body: JSON.stringify(body),
+      signal: AbortSignal.timeout(timeoutMs),
+    });
+    if (!res.ok) {
+      return { ok: false, fatal: res.status === 401 || res.status === 403 };
+    }
 
-  const json = (await res.json()) as {
-    choices?: Array<{ message?: { content?: string | null } }>;
-  };
-  return json.choices?.[0]?.message?.content ?? null;
+    const json = (await res.json()) as {
+      choices?: Array<{ message?: { content?: string | null } }>;
+    };
+    const content = json.choices?.[0]?.message?.content;
+    return content ? { ok: true, content } : { ok: false, fatal: false };
+  } catch {
+    return { ok: false, fatal: false };
+  }
+}
+
+async function runNimWithFallback<T>(
+  targets: ProviderTarget[],
+  messages: Array<{ role: string; content: unknown }>,
+  maxTokens: number,
+  temperature: number,
+  primaryTimeoutMs: number,
+  parseResult: (
+    content: string,
+    meta: { model: string; latencyMs: number; fallbackUsed: boolean },
+  ) => T | null,
+): Promise<T | null> {
+  const deadline = Date.now() + NIM_TOTAL_DEADLINE_MS;
+  for (let i = 0; i < targets.length; i++) {
+    const remainingMs = deadline - Date.now();
+    if (remainingMs < NIM_MIN_ATTEMPT_MS) break;
+
+    const perAttemptMs = i === 0 ? primaryTimeoutMs : NIM_FALLBACK_TIMEOUT_MS;
+    const timeoutMs = Math.min(perAttemptMs, remainingMs);
+    const started = Date.now();
+    const call = await callNimChat(targets[i], messages, maxTokens, temperature, timeoutMs);
+    if (!call.ok) {
+      if (call.fatal) return null;
+      continue;
+    }
+
+    const latencyMs = Math.max(1, Date.now() - started);
+    const result = parseResult(call.content, {
+      model: targets[i].model,
+      latencyMs,
+      fallbackUsed: i > 0,
+    });
+    if (result !== null) return result;
+  }
+
+  return null;
 }
 
 export async function analyzeWithFallback(
@@ -300,32 +352,20 @@ export async function analyzeWithFallback(
       ]
     : userPrompt;
 
-  for (let i = 0; i < targets.length; i++) {
-    const target = targets[i];
-    const started = Date.now();
-    try {
-      const content = await callNimChat(
-        target,
-        [
-          { role: 'system', content: SYSTEM_PROMPT },
-          { role: 'user', content: userContent },
-        ],
-        750,
-        0.1,
-      );
-      if (!content) continue;
-
+  return runNimWithFallback(
+    targets,
+    [
+      { role: 'system', content: SYSTEM_PROMPT },
+      { role: 'user', content: userContent },
+    ],
+    750,
+    0.1,
+    hasImage ? 10_000 : 9_000,
+    (content, meta) => {
       const parsed = extractJsonObject(content);
-      if (!parsed) continue;
-
-      const latencyMs = Math.max(1, Date.now() - started);
-      return normalizeResponse(parsed, target.model, latencyMs, i > 0);
-    } catch {
-      // Try next NIM fallback.
-    }
-  }
-
-  return null;
+      return parsed ? normalizeResponse(parsed, meta.model, meta.latencyMs, meta.fallbackUsed) : null;
+    },
+  );
 }
 
 function sanitizeRecoveryLinks(raw: unknown): Array<{ label: string; url: string }> {
@@ -339,7 +379,7 @@ function sanitizeRecoveryLinks(raw: unknown): Array<{ label: string; url: string
       const parsed = new URL(rawUrl);
       if (parsed.protocol !== 'https:') continue;
       const host = parsed.hostname.toLowerCase();
-      const allowed = Array.from(ALLOWED_RECOVERY_HOSTS).some(
+      const allowed = ALLOWED_RECOVERY_HOST_LIST.some(
         (d) => host === d || host.endsWith(`.${d}`),
       );
       if (!allowed) continue;
@@ -399,11 +439,13 @@ export async function askEmergencyAdvisor(
     }
   });
 
-  for (const target of targets) {
-    try {
-      const content = await callNimChat(target, apiMessages, 950, 0.2);
-      if (!content) continue;
-
+  return runNimWithFallback(
+    targets,
+    apiMessages,
+    950,
+    0.2,
+    10_000,
+    (content) => {
       const parsed = extractJsonObject(content);
       if (!parsed) {
         return {
@@ -437,12 +479,8 @@ export async function askEmergencyAdvisor(
         recommendedLinks,
         offTopic: false,
       };
-    } catch {
-      // Try next NIM model.
-    }
-  }
-
-  return null;
+    },
+  );
 }
 
 export async function analyzeDeepfakeFrames(
@@ -460,27 +498,24 @@ export async function analyzeDeepfakeFrames(
     `Inspect ${cleanFrames.length} video-call frame(s) or photo(s) for AI deepfake artifacts, face-swap blending, or fake police/authority staging.` +
     (contextNote.trim() ? `\nUser context: ${contextNote.trim().slice(0, 400)}` : '');
 
-  for (const target of targets) {
-    try {
-      const content = await callNimChat(
-        target,
-        [
-          { role: 'system', content: DEEPFAKE_SYSTEM_PROMPT },
-          {
-            role: 'user',
-            content: [
-              { type: 'text', text: promptText },
-              ...cleanFrames.map((url) => ({ type: 'image_url', image_url: { url } })),
-            ],
-          },
+  return runNimWithFallback(
+    targets,
+    [
+      { role: 'system', content: DEEPFAKE_SYSTEM_PROMPT },
+      {
+        role: 'user',
+        content: [
+          { type: 'text', text: promptText },
+          ...cleanFrames.map((url) => ({ type: 'image_url', image_url: { url } })),
         ],
-        750,
-        0.1,
-      );
-      if (!content) continue;
-
+      },
+    ],
+    750,
+    0.1,
+    10_000,
+    (content) => {
       const parsed = extractJsonObject(content);
-      if (!parsed) continue;
+      if (!parsed) return null;
 
       const rawVerdict = parsed.verdict;
       const verdict: DeepfakeVerdict =
@@ -525,10 +560,6 @@ export async function analyzeDeepfakeFrames(
         livenessTests,
         nextSteps,
       };
-    } catch {
-      // Try next NIM vision model.
-    }
-  }
-
-  return null;
+    },
+  );
 }

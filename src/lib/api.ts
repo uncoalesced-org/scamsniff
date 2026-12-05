@@ -1,30 +1,23 @@
 // Engineered by uncoalesced
 import type { AnalyzeRequest, AnalyzeResponse } from './types';
 
-export interface ProviderSummary {
-  nvidiaNim: {
-    configured: boolean;
-    baseUrl: string;
-    ultraModel?: string;
-    textModel?: string;
-    fallbackModel?: string;
-    visionModel?: string;
-  };
-}
-
-export interface HealthResponse {
-  ok: boolean;
-  service: string;
-  env: string;
-  domain: string;
-  providers: ProviderSummary;
-}
-
-export async function fetchHealth(signal?: AbortSignal): Promise<HealthResponse | null> {
+async function postJson<T>(
+  url: string,
+  body: unknown,
+  signal?: AbortSignal,
+): Promise<{ httpOk: boolean; data: T } | null> {
   try {
-    const res = await fetch('/api/health', { signal, headers: { Accept: 'application/json' } });
-    if (!res.ok) return null;
-    return (await res.json()) as HealthResponse;
+    const res = await fetch(url, {
+      method: 'POST',
+      signal,
+      headers: {
+        'Content-Type': 'application/json',
+        Accept: 'application/json',
+      },
+      body: JSON.stringify(body),
+    });
+    const data = (await res.json()) as T;
+    return { httpOk: res.ok, data };
   } catch {
     return null;
   }
@@ -34,23 +27,9 @@ export async function analyzeWithEdge(
   payload: AnalyzeRequest,
   signal?: AbortSignal,
 ): Promise<AnalyzeResponse | null> {
-  try {
-    const res = await fetch('/api/analyze', {
-      method: 'POST',
-      signal,
-      headers: {
-        'Content-Type': 'application/json',
-        Accept: 'application/json',
-      },
-      body: JSON.stringify(payload),
-    });
-    if (!res.ok) return null;
-    const data = (await res.json()) as AnalyzeResponse;
-    if (!data || !data.ok) return null;
-    return data;
-  } catch {
-    return null;
-  }
+  const result = await postJson<AnalyzeResponse>('/api/analyze', payload, signal);
+  if (!result || !result.httpOk || !result.data || !result.data.ok) return null;
+  return result.data;
 }
 
 export interface EmergencyMessage {
@@ -67,7 +46,6 @@ export interface EmergencyApiResult {
   offTopic?: boolean;
   rateLimited?: boolean;
   retryAfterSeconds?: number;
-  remainingRequests?: number;
   message?: string;
 }
 
@@ -84,28 +62,21 @@ export async function sendEmergencyMessage(
   } = {},
   signal?: AbortSignal,
 ): Promise<EmergencyApiResult> {
-  try {
-    const res = await fetch('/api/emergency', {
-      method: 'POST',
-      signal,
-      headers: {
-        'Content-Type': 'application/json',
-        Accept: 'application/json',
-      },
-      body: JSON.stringify({
-        messages,
-        images: attachments.images ?? [],
-        documents: attachments.documents ?? [],
-      }),
-    });
-    const data = (await res.json()) as EmergencyApiResult;
-    return data;
-  } catch {
-    return {
+  const result = await postJson<EmergencyApiResult>(
+    '/api/emergency',
+    {
+      messages,
+      images: attachments.images ?? [],
+      documents: attachments.documents ?? [],
+    },
+    signal,
+  );
+  return (
+    result?.data ?? {
       ok: false,
       message: 'Could not reach Emergency Advisor. If urgent in India, call 1930 or open cybercrime.gov.in.',
-    };
-  }
+    }
+  );
 }
 
 export interface DeepfakeResult {
@@ -125,40 +96,11 @@ export async function analyzeDeepfake(
   contextNote = '',
   signal?: AbortSignal,
 ): Promise<DeepfakeResult> {
-  try {
-    const res = await fetch('/api/deepfake', {
-      method: 'POST',
-      signal,
-      headers: {
-        'Content-Type': 'application/json',
-        Accept: 'application/json',
-      },
-      body: JSON.stringify({ frames, contextNote }),
-    });
-    return (await res.json()) as DeepfakeResult;
-  } catch {
-    return {
+  const result = await postJson<DeepfakeResult>('/api/deepfake', { frames, contextNote }, signal);
+  return (
+    result?.data ?? {
       ok: false,
       message: 'Could not reach deepfake check service. Use the 5-second liveness tests below right away.',
-    };
-  }
-}
-
-export async function transcribeAudioChunk(
-  audioBlob: Blob,
-  signal?: AbortSignal,
-): Promise<{ ok: boolean; text?: string; fallback?: string }> {
-  try {
-    const form = new FormData();
-    form.append('file', audioBlob, 'call-chunk.webm');
-    const res = await fetch('/api/transcribe', {
-      method: 'POST',
-      signal,
-      body: form,
-    });
-    const data = (await res.json()) as { ok: boolean; text?: string; fallback?: string };
-    return data;
-  } catch {
-    return { ok: false, fallback: 'web-speech' };
-  }
+    }
+  );
 }
